@@ -75,7 +75,7 @@ export function QuestionSwapMenu({
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             disabled={isBusy}
-            placeholder="例：グラフではなく表から計算する問題に"
+            placeholder="例：計算 / 実験 / 化学式 / 表"
             className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8]"
           />
         </label>

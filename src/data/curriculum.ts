@@ -69,6 +69,38 @@ export const DIFFICULTY_OPTIONS: { value: DifficultyLevel; label: string; note: 
   { value: 'advanced', label: '応用', note: '高校入試レベル' },
 ];
 
+export const EXAM_PURPOSE_OPTIONS: {
+  value: 'regular_exam' | 'retest_followup' | 'proficiency_test' | 'entrance_exam';
+  label: string;
+  note: string;
+  defaultDifficulty: DifficultyLevel;
+}[] = [
+  {
+    value: 'regular_exam',
+    label: '定期テスト対策',
+    note: '範囲定着・得点力',
+    defaultDifficulty: 'standard',
+  },
+  {
+    value: 'retest_followup',
+    label: '再テストフォロー',
+    note: '基礎確認・やり直し',
+    defaultDifficulty: 'basic',
+  },
+  {
+    value: 'proficiency_test',
+    label: '実力テスト対策',
+    note: '横断思考・データ読解',
+    defaultDifficulty: 'standard',
+  },
+  {
+    value: 'entrance_exam',
+    label: '入試対策',
+    note: '複合考察・実践演習',
+    defaultDifficulty: 'advanced',
+  },
+];
+
 export const QUESTION_TYPE_OPTIONS: { value: QuestionType; label: string; short: string }[] = [
   { value: 'multiple_choice', label: '選択問題（4択）', short: '4択' },
   { value: 'short_answer', label: '一問一答・語句', short: '一問一答' },
@@ -469,6 +501,10 @@ export function formatFieldLabel(field: ScienceField): string {
 
 export function formatDifficultyLabel(difficulty: DifficultyLevel): string {
   return DIFFICULTY_OPTIONS.find((d) => d.value === difficulty)?.label ?? '標準';
+}
+
+export function formatPurposeLabel(purpose: string | undefined): string {
+  return EXAM_PURPOSE_OPTIONS.find((p) => p.value === purpose)?.label ?? '';
 }
 
 export function formatQuestionTypeShort(type: QuestionType): string {

@@ -7,13 +7,14 @@ import { PrintableWorksheet } from './components/PrintableWorksheet';
 import { PrintToolbar } from './components/PrintToolbar';
 import { SavedLibraryView } from './components/SavedLibraryView';
 import {
+  EXAM_PURPOSE_OPTIONS,
   formatGradeLabel,
-  ORDER_PRESET_OPTIONS,
   type QuickPreset,
 } from './data/curriculum';
 import type {
   AppNavTab,
   DifficultyLevel,
+  ExamPurpose,
   GradeLevel,
   PrintScope,
   PrintSettings,
@@ -27,6 +28,14 @@ import type {
   SwapAction,
   Worksheet,
 } from './types';
+import {
+  exportWorksheetsJsonFile,
+  generateLocalWorksheet,
+  parseImportedWorksheetsJson,
+  pickLocalAdditionalQuestion,
+  regenerateLocalSection,
+  swapLocalQuestion,
+} from './utils/localGenerator';
 import { exportWorksheetPdf } from './utils/pdfExport';
 import {
   distribute100PointsToWorksheet,
@@ -48,6 +57,7 @@ export default function App() {
   const [field, setField] = useState<ScienceField>('all');
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('standard');
+  const [purpose, setPurpose] = useState<ExamPurpose>('regular_exam');
   const [structure, setStructure] = useState<QuestionStructure>('grouped');
   const [questionCount, setQuestionCount] = useState<number>(5);
   const [sectionCount, setSectionCount] = useState<number>(2);
@@ -124,6 +134,14 @@ export default function App() {
     setSelectedUnits([]);
   }
 
+  function handlePurposeChange(nextPurpose: ExamPurpose) {
+    setPurpose(nextPurpose);
+    const preset = EXAM_PURPOSE_OPTIONS.find((p) => p.value === nextPurpose);
+    if (preset) {
+      setDifficulty(preset.defaultDifficulty);
+    }
+  }
+
   function handleToggleUnit(unitName: string) {
     setSelectedUnits((prev) =>
       prev.includes(unitName) ? prev.filter((u) => u !== unitName) : [...prev, unitName]
@@ -140,12 +158,13 @@ export default function App() {
     });
   }
 
-  async function runGeneration(params: {
+  function runGeneration(params: {
     title: string;
     grade: GradeLevel;
     field: ScienceField;
     units: string[];
     difficulty: DifficultyLevel;
+    purpose: ExamPurpose;
     structure: QuestionStructure;
     questionCount: number;
     sectionCount: number;
@@ -158,22 +177,8 @@ export default function App() {
     setGenerateError(null);
     setActionNotice(null);
 
-    const orderInstruction =
-      ORDER_PRESET_OPTIONS.find((o) => o.value === params.orderPreset)?.instruction ?? '';
-
     try {
-      const response = await fetch('/api/generate-problems', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...params,
-          orderInstruction,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || '問題の作成に失敗しました。');
-      }
+      const data = generateLocalWorksheet(params);
 
       const finalTitle =
         params.title.trim() ||
@@ -187,18 +192,22 @@ export default function App() {
         field: params.field,
         units: params.units,
         difficulty: params.difficulty,
+        purpose: params.purpose,
         questionTypes: params.questionTypes,
         structure: data.structure === 'grouped' ? 'grouped' : 'flat',
         customFocus: params.customFocus.trim() || undefined,
         dateLabel: '',
         headerNote: '',
         createdAt: new Date().toISOString(),
-        questions: Array.isArray(data.questions) ? data.questions : [],
-        sections: Array.isArray(data.sections) ? data.sections : [],
+        questions: data.questions,
+        sections: data.sections,
       };
 
       const nextWorksheet = distribute100PointsToWorksheet(draftWorksheet);
       const qCount = getQuestionCount(nextWorksheet);
+      const fallbackNote = data.usedFallbackScope
+        ? '（該当範囲の収録数を超えたため、関連単元の問題も含めています）'
+        : '';
 
       setActiveWorksheet(nextWorksheet);
       setSheetTab('worksheet');
@@ -206,8 +215,8 @@ export default function App() {
       setIsBuilderOpen(false);
       setActionNotice(
         isGroupedWorksheet(nextWorksheet)
-          ? `大問${nextWorksheet.sections!.length}題（計${qCount}問）のプリントを作成しました。各問題だけを編集・AI変更できます。`
-          : `全${qCount}問のプリントを作成しました。各問題だけを編集・AI変更できます。`
+          ? `大問${nextWorksheet.sections!.length}題（計${qCount}問）のプリントを作成しました。各問題だけを編集・差し替えできます。${fallbackNote}`
+          : `全${qCount}問のプリントを作成しました。各問題だけを編集・差し替えできます。${fallbackNote}`
       );
     } catch (err) {
       setGenerateError(
@@ -225,6 +234,7 @@ export default function App() {
       field,
       units: selectedUnits,
       difficulty,
+      purpose,
       structure,
       questionCount,
       sectionCount,
@@ -236,11 +246,18 @@ export default function App() {
   }
 
   function handleSelectPreset(preset: QuickPreset) {
+    const inferredPurpose: ExamPurpose =
+      preset.difficulty === 'advanced'
+        ? 'entrance_exam'
+        : preset.difficulty === 'basic'
+          ? 'retest_followup'
+          : 'regular_exam';
     setTitle(preset.title);
     setGrade(preset.grade);
     setField(preset.field);
     setSelectedUnits(preset.units);
     setDifficulty(preset.difficulty);
+    setPurpose(inferredPurpose);
     setStructure('grouped');
     setSectionCount(2);
     setSubQuestionsPerSection(3);
@@ -253,6 +270,7 @@ export default function App() {
       field: preset.field,
       units: preset.units,
       difficulty: preset.difficulty,
+      purpose: inferredPurpose,
       structure: 'grouped',
       questionCount: preset.questionCount,
       sectionCount: 2,
@@ -286,6 +304,39 @@ export default function App() {
     setSavedWorksheets(next);
     saveWorksheets(next);
     setActionNotice('プリントを削除しました。');
+  }
+
+  function handleExportSavedJson() {
+    if (savedWorksheets.length === 0) {
+      setActionNotice('書き出す保存プリントがまだありません。');
+      return;
+    }
+    const fileName = exportWorksheetsJsonFile(savedWorksheets);
+    setActionNotice(`保存プリントを書き出しました（${fileName}）`);
+  }
+
+  async function handleImportSavedJson(file: File) {
+    try {
+      const text = await file.text();
+      const imported = parseImportedWorksheetsJson(text);
+      const existingIds = new Set(savedWorksheets.map((ws) => ws.id));
+      const merged = [
+        ...imported.filter((ws) => !existingIds.has(ws.id)),
+        ...savedWorksheets,
+      ];
+      const addedCount = merged.length - savedWorksheets.length;
+      setSavedWorksheets(merged);
+      saveWorksheets(merged);
+      setActionNotice(
+        addedCount > 0
+          ? `${addedCount}件のプリントを読み込みました。`
+          : 'すべてのプリントはすでに保存されています。'
+      );
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : 'JSONファイルの読み込みに失敗しました。'
+      );
+    }
   }
 
   function handleUpdateMeta(
@@ -423,7 +474,7 @@ export default function App() {
     setActionNotice('全問を合計100点に均等配分しました。');
   }
 
-  async function handleSwapQuestion(
+  function handleSwapQuestion(
     question: ScienceQuestion,
     action: SwapAction,
     customInstruction: string,
@@ -432,27 +483,25 @@ export default function App() {
     if (!activeWorksheet) return;
     setReplacingId(question.id);
     try {
-      const response = await fetch('/api/similar-problem', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question,
-          action,
-          customInstruction,
-          sectionContext: sectionContext
-            ? {
-                title: sectionContext.title,
-                leadText: sectionContext.leadText,
-                tableData: sectionContext.tableData,
-              }
-            : undefined,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || '問題の変更に失敗しました。');
+      const existingTexts = new Set<string>();
+      if (activeWorksheet.sections && activeWorksheet.sections.length > 0) {
+        for (const sec of activeWorksheet.sections) {
+          for (const sq of sec.subQuestions) existingTexts.add(sq.question);
+        }
+      } else {
+        for (const q of activeWorksheet.questions) existingTexts.add(q.question);
       }
-      const replacement = data.question as ScienceQuestion;
+
+      const replacement = swapLocalQuestion(
+        question,
+        action,
+        customInstruction,
+        existingTexts,
+        sectionContext
+      );
+      if (!replacement) {
+        throw new Error('差し替え候補の問題が見つかりませんでした。');
+      }
 
       if (sectionContext && activeWorksheet.sections) {
         const sections = activeWorksheet.sections.map((sec) =>
@@ -468,7 +517,7 @@ export default function App() {
             : sec
         );
         syncActiveWorksheet({ ...activeWorksheet, sections });
-        setActionNotice(`大問${sectionContext.number} の (${question.number}) を変更しました。`);
+        setActionNotice(`大問${sectionContext.number} の (${question.number}) を差し替えました。`);
         return;
       }
 
@@ -478,7 +527,7 @@ export default function App() {
           : q
       );
       syncActiveWorksheet({ ...activeWorksheet, questions: updatedQuestions });
-      setActionNotice(`第${question.number}問だけを変更しました。`);
+      setActionNotice(`第${question.number}問だけを差し替えました。`);
     } catch (err) {
       setActionNotice(
         err instanceof Error ? err.message : '問題の変更中にエラーが発生しました。'
@@ -488,24 +537,20 @@ export default function App() {
     }
   }
 
-  async function handleRegenerateSection(section: ScienceSection) {
+  function handleRegenerateSection(section: ScienceSection) {
     if (!activeWorksheet?.sections) return;
     setReplacingSectionId(section.id);
     try {
-      const response = await fetch('/api/regenerate-section', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          section,
-          questionTypes: activeWorksheet.questionTypes,
-          difficulty: activeWorksheet.difficulty,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || '大問の差し替えに失敗しました。');
+      const usedTitles = new Set(activeWorksheet.sections.map((s) => s.title));
+      const nextSec = regenerateLocalSection(
+        section,
+        usedTitles,
+        activeWorksheet.questionTypes,
+        activeWorksheet.difficulty
+      );
+      if (!nextSec) {
+        throw new Error('差し替え候補の大問が見つかりませんでした。');
       }
-      const nextSec = data.section as ScienceSection;
       const sections = activeWorksheet.sections.map((sec) =>
         sec.id === section.id
           ? {
@@ -530,34 +575,22 @@ export default function App() {
     }
   }
 
-  async function handleAddSimilarQuestion(sectionId?: string) {
+  function handleAddSimilarQuestion(sectionId?: string) {
     if (!activeWorksheet) return;
     setIsAddingSimilar(true);
     try {
+      const picked = pickLocalAdditionalQuestion(activeWorksheet, sectionId);
+      if (!picked) {
+        throw new Error('追加できる未収録の問題が見つかりませんでした。');
+      }
+
       if (sectionId && activeWorksheet.sections) {
         const targetSec = activeWorksheet.sections.find((s) => s.id === sectionId);
         if (!targetSec) return;
         const seedQuestion =
           targetSec.subQuestions[targetSec.subQuestions.length - 1];
-        const response = await fetch('/api/similar-problem', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: seedQuestion,
-            action: 'replace',
-            sectionContext: {
-              title: targetSec.title,
-              leadText: targetSec.leadText,
-              tableData: targetSec.tableData,
-            },
-          }),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || '小問の追加に失敗しました。');
-        }
         const appended: ScienceQuestion = {
-          ...(data.question as ScienceQuestion),
+          ...picked,
           number: targetSec.subQuestions.length + 1,
           points: seedQuestion?.points ?? 10,
         };
@@ -571,22 +604,12 @@ export default function App() {
         return;
       }
 
-      if (activeWorksheet.questions.length === 0) return;
       const seedQuestion =
         activeWorksheet.questions[activeWorksheet.questions.length - 1];
-      const response = await fetch('/api/similar-problem', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: seedQuestion, action: 'replace' }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || '問題の追加に失敗しました。');
-      }
       const appended: ScienceQuestion = {
-        ...(data.question as ScienceQuestion),
+        ...picked,
         number: activeWorksheet.questions.length + 1,
-        points: seedQuestion.points ?? 10,
+        points: seedQuestion?.points ?? 10,
       };
       syncActiveWorksheet({
         ...activeWorksheet,
@@ -702,7 +725,7 @@ export default function App() {
             onClick={() => setNavTab('create')}
             className="font-display text-lg font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            理科ラボ問題集
+            理科_問題作成ツール
           </button>
 
           <nav className="flex items-center gap-6 sm:gap-8 h-full">
@@ -766,7 +789,7 @@ export default function App() {
                   配布用の理科プリントを作成しています…
                 </p>
                 <p className="mt-2 text-xs text-[#64748B]">
-                  大問・小問・実験データ表・解答一覧・解説を整えています（通常10〜25秒）
+                  大問・小問・実験データ表・解答一覧・解説を整えています…
                 </p>
               </div>
             )}
@@ -957,6 +980,8 @@ export default function App() {
             worksheets={savedWorksheets}
             onOpenWorksheet={handleOpenSavedWorksheet}
             onDeleteWorksheet={handleDeleteSavedWorksheet}
+            onExportJson={handleExportSavedJson}
+            onImportJson={(file) => void handleImportSavedJson(file)}
             onGoCreate={() => {
               setNavTab('create');
               setIsBuilderOpen(true);
@@ -979,6 +1004,8 @@ export default function App() {
         onClearUnits={() => setSelectedUnits([])}
         difficulty={difficulty}
         onDifficultyChange={setDifficulty}
+        purpose={purpose}
+        onPurposeChange={handlePurposeChange}
         structure={structure}
         onStructureChange={setStructure}
         questionCount={questionCount}

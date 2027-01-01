@@ -2,7 +2,7 @@ import { ArrowRight, FlaskConical, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { QUICK_PRESETS, type QuickPreset } from '../data/curriculum';
 
-const HERO_IMAGE_PATH = '/src/assets/images/science_workbook_hero_1798784590757.jpg';
+const HERO_IMAGE_PATH = '/src/assets/images/anime_science_room_banner_1798790433930.jpg';
 
 interface EmptyStageProps {
   onOpenBuilder: () => void;
@@ -19,19 +19,19 @@ export function EmptyStage({
 
   return (
     <section className="max-w-4xl mx-auto bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
-      <div className="relative w-full aspect-[16/9] max-h-[340px] bg-[#F7F9FB] border-b border-[#E2E8F0] overflow-hidden">
+      <div className="relative w-full h-[190px] sm:h-[220px] bg-[#F7F9FB] border-b border-[#E2E8F0] overflow-hidden">
         {!imgFailed ? (
           <img
             src={HERO_IMAGE_PATH}
-            alt="中学校理科の実験器具・プリズム・植物の葉・天体図をモチーフにしたイラスト"
+            alt="窓辺から光が差し込む中学校の理科室を描いたアニメ風背景イラスト"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover object-center"
+            className="w-full h-full object-cover object-[center_68%]"
           />
         ) : (
           <div className="w-full h-full graph-paper-bg flex flex-col items-center justify-center text-[#475569]">
-            <FlaskConical className="w-12 h-12 text-[#0F766E] mb-2" />
-            <p className="font-display text-lg font-bold text-[#0F172A]">理科ラボ問題集</p>
+            <FlaskConical className="w-10 h-10 text-[#0F766E] mb-2" />
+            <p className="font-display text-lg font-bold text-[#0F172A]">理科_問題作成ツール</p>
           </div>
         )}
       </div>

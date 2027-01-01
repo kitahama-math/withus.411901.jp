@@ -2,6 +2,7 @@ import {
   formatDifficultyLabel,
   formatFieldLabel,
   formatGradeLabel,
+  formatPurposeLabel,
 } from '../data/curriculum';
 import type { PrintSettings, ScienceQuestion, Worksheet } from '../types';
 import { getQuestionCount, getTotalPoints, isGroupedWorksheet } from '../utils/storage';
@@ -62,7 +63,16 @@ export function AnswerSheet({
   const countText = grouped
     ? `大問${worksheet.sections!.length}（計${qCount}問）`
     : `全${qCount}問`;
-  const subtitle = `${formatGradeLabel(worksheet.grade)} · ${formatFieldLabel(worksheet.field)} · ${formatDifficultyLabel(worksheet.difficulty)} · ${countText}`;
+  const purposeLabel = formatPurposeLabel(worksheet.purpose);
+  const subtitle = [
+    purposeLabel,
+    formatGradeLabel(worksheet.grade),
+    formatFieldLabel(worksheet.field),
+    formatDifficultyLabel(worksheet.difficulty),
+    countText,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const sheetLabel = isModel ? '模範解答' : '解答用紙';
 
   const renderAnswerRow = (q: ScienceQuestion, label: string) => {

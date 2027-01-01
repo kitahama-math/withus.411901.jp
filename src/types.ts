@@ -6,6 +6,12 @@ export type QuestionField = 'physics' | 'chemistry' | 'biology' | 'earth';
 
 export type DifficultyLevel = 'basic' | 'standard' | 'advanced';
 
+export type ExamPurpose =
+  | 'regular_exam'
+  | 'retest_followup'
+  | 'proficiency_test'
+  | 'entrance_exam';
+
 export type QuestionType = 'multiple_choice' | 'short_answer' | 'calculation' | 'descriptive';
 
 export type QuestionStructure = 'grouped' | 'flat';
@@ -68,6 +74,7 @@ export interface Worksheet {
   field: ScienceField;
   units: string[];
   difficulty: DifficultyLevel;
+  purpose?: ExamPurpose;
   questionTypes: QuestionType[];
   structure?: QuestionStructure;
   customFocus?: string;
@@ -84,6 +91,7 @@ export interface GenerateProblemsPayload {
   field: ScienceField;
   units: string[];
   difficulty: DifficultyLevel;
+  purpose?: ExamPurpose;
   structure: QuestionStructure;
   questionCount: number;
   sectionCount: number;

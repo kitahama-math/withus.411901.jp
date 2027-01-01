@@ -1,24 +1,30 @@
-# 独自ドメインでの公開手順（理科ラボ問題集）
+# 独自ドメインでの無料・静的公開手順（理科_問題作成ツール）
 
-外部アカウントの操作やドメイン設定は自動では行えないため、以下の手順で公開してください。`Dockerfile` と `.dockerignore` はあらかじめ用意してあります。
+このアプリは **サーバー不要・APIキー不要・完全ブラウザ完結** の構成です。ビルドした静的ファイル（`dist` フォルダ）を置くだけで動作するため、常時起動サーバーやランニングコストなしで公開できます。
 
 ## 1. GitHubへコードを連携
 画面の「GitHub」ボタンからリポジトリを作成・プッシュします。
 
-## 2. ホスティングサービスへデプロイ
-Node.js 22 以上または Docker 対応のサービスを使用します。
+## 2. 静的ホスティングサービスへデプロイ（無料枠あり）
 
-### 方法A：Render / Railway（かんたん）
+### 方法A：Cloudflare Pages（おすすめ）
 1. GitHubリポジトリを接続
 2. ビルドコマンド：`npm run build`
-3. 起動コマンド：`npm start`
-4. 環境変数に `GEMINI_API_KEY` を設定（任意で `NODE_ENV=production`）
-5. デプロイ完了後、管理画面の「Custom Domain」に取得済みの独自ドメインを登録
+3. 出力ディレクトリ：`dist`
+4. デプロイ完了後、「Custom domains」に独自ドメインを登録
 
-### 方法B：Google Cloud Run（Dockerfile利用）
-1. GitHubリポジトリを Cloud Run へ継続デプロイ設定（同梱の `Dockerfile` を自動認識）
-2. 環境変数に `GEMINI_API_KEY` を設定
-3. Cloud Run の「カスタム ドメインを管理」から独自ドメインを紐づけ
+### 方法B：Netlify / Vercel
+1. GitHubリポジトリを接続
+2. ビルドコマンド：`npm run build`
+3. 公開ディレクトリ：`dist`
+4. デプロイ完了後、管理画面の「Domains」に独自ドメインを登録
+
+### 方法C：GitHub Pages
+1. GitHub Actions で `npm run build` した `dist` フォルダを公開
+2. Settings → Pages の「Custom domain」に独自ドメインを登録
 
 ## 3. DNSレコードの設定
-ホスティングサービスの画面に表示される `CNAME` または `A` レコードを、ドメイン管理会社（お名前.com、Cloudflare 等）のDNS設定に追加すると数分〜数時間で独自ドメインからアクセスできるようになります。
+ホスティングサービスに表示される `CNAME` または `A` レコードを、ドメイン管理会社（お名前.com、Cloudflare 等）のDNS設定に追加すると反映されます。
+
+## データの保存について
+作成したプリントはブラウザ内（localStorage）に保存されます。別のPCへ移行したい場合は、「保存したプリント」画面の「JSON書出」→「JSON読込」でファイル経由で引き継げます。

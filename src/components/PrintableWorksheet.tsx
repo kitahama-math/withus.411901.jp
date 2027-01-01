@@ -12,6 +12,7 @@ import {
   formatDifficultyLabel,
   formatFieldLabel,
   formatGradeLabel,
+  formatPurposeLabel,
 } from '../data/curriculum';
 import type {
   PrintSettings,
@@ -99,7 +100,16 @@ export function PrintableWorksheet({
   const countText = grouped
     ? `大問${worksheet.sections!.length}（計${qCount}問）`
     : `全${qCount}問`;
-  const subtitle = `${formatGradeLabel(worksheet.grade)} · ${formatFieldLabel(worksheet.field)} · ${formatDifficultyLabel(worksheet.difficulty)} · ${countText}`;
+  const purposeLabel = formatPurposeLabel(worksheet.purpose);
+  const subtitle = [
+    purposeLabel,
+    formatGradeLabel(worksheet.grade),
+    formatFieldLabel(worksheet.field),
+    formatDifficultyLabel(worksheet.difficulty),
+    countText,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const fontClass = FONT_SIZE_CLASS[settings.fontSize];
   const padClass = DENSITY_PAD_CLASS[settings.density];
   const useTwoCol = settings.columns === 2 && section === 'worksheet';
@@ -165,7 +175,7 @@ export function PrintableWorksheet({
                   }`}
                 >
                   <RefreshCw className={`w-3 h-3 ${isBusy ? 'animate-spin' : ''}`} />
-                  <span>AI変更</span>
+                  <span>類題変更</span>
                 </button>
               )}
               {onMoveQuestion &&
@@ -518,7 +528,7 @@ export function PrintableWorksheet({
                           className="inline-flex items-center gap-1 text-[#0F766E] font-bold hover:underline cursor-pointer disabled:opacity-40"
                         >
                           <Plus className="w-3 h-3" />
-                          <span>この大問に小問をAI追加</span>
+                          <span>この大問に小問を追加</span>
                         </button>
                       )}
                       {onAddBlankQuestion && (
@@ -572,7 +582,7 @@ export function PrintableWorksheet({
                 className="px-3.5 py-2 rounded-lg border border-[#0F766E] bg-[#F0FDFA] hover:bg-[#CCFBF1] text-[#0F766E] text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAddingSimilar ? '問題を追加中…' : 'AIで1問追加'}</span>
+                <span>{isAddingSimilar ? '問題を追加中…' : '問題集から1問追加'}</span>
               </button>
             )}
             {onAddBlankQuestion && (

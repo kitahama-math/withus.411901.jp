@@ -1,10 +1,11 @@
-import { FileText, Printer, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Download, FileText, Printer, Trash2, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
 import {
   FIELD_OPTIONS,
   formatDifficultyLabel,
   formatFieldLabel,
   formatGradeLabel,
+  formatPurposeLabel,
 } from '../data/curriculum';
 import type { ScienceField, SheetTab, Worksheet } from '../types';
 import { getQuestionCount, isGroupedWorksheet } from '../utils/storage';
@@ -13,6 +14,8 @@ interface SavedLibraryViewProps {
   worksheets: Worksheet[];
   onOpenWorksheet: (worksheet: Worksheet, tab: SheetTab) => void;
   onDeleteWorksheet: (id: string) => void;
+  onExportJson: () => void;
+  onImportJson: (file: File) => void;
   onGoCreate: () => void;
 }
 
@@ -20,9 +23,12 @@ export function SavedLibraryView({
   worksheets,
   onOpenWorksheet,
   onDeleteWorksheet,
+  onExportJson,
+  onImportJson,
   onGoCreate,
 }: SavedLibraryViewProps) {
   const [filterField, setFilterField] = useState<ScienceField>('all');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = worksheets.filter(
     (ws) => filterField === 'all' || ws.field === filterField
@@ -40,21 +46,56 @@ export function SavedLibraryView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#E2E8F0]/70 rounded-lg">
-          {FIELD_OPTIONS.map((opt) => (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
-              key={opt.value}
               type="button"
-              onClick={() => setFilterField(opt.value)}
-              className={`px-3 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                filterField === opt.value
-                  ? 'bg-white text-[#0F172A] font-bold shadow-xs'
-                  : 'text-[#475569] hover:text-[#0F172A]'
-              }`}
+              onClick={onExportJson}
+              disabled={worksheets.length === 0}
+              className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] disabled:opacity-40 text-xs font-medium text-[#334155] inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
-              {opt.label}
+              <Download className="w-3.5 h-3.5" />
+              <span>JSON書出</span>
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-xs font-medium text-[#334155] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>JSON読込</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onImportJson(file);
+                }
+                e.target.value = '';
+              }}
+            />
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-[#E2E8F0]/70 rounded-lg">
+            {FIELD_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setFilterField(opt.value)}
+                className={`px-3 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  filterField === opt.value
+                    ? 'bg-white text-[#0F172A] font-bold shadow-xs'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -98,6 +139,7 @@ export function SavedLibraryView({
                     {ws.title}
                   </h2>
                   <p className="mt-1 text-xs text-[#64748B] tabular-nums">
+                    {ws.purpose ? `${formatPurposeLabel(ws.purpose)} · ` : ''}
                     {formatGradeLabel(ws.grade)} · {formatFieldLabel(ws.field)} ·{' '}
                     {formatDifficultyLabel(ws.difficulty)} · {countText} ·{' '}
                     {dateStr}

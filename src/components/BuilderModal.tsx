@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import {
   CURRICULUM_UNITS,
   DIFFICULTY_OPTIONS,
+  EXAM_PURPOSE_OPTIONS,
   FIELD_META,
   FIELD_OPTIONS,
   GRADE_OPTIONS,
@@ -14,9 +15,11 @@ import {
   formatDifficultyLabel,
   formatFieldLabel,
   formatGradeLabel,
+  formatPurposeLabel,
 } from '../data/curriculum';
 import type {
   DifficultyLevel,
+  ExamPurpose,
   GradeLevel,
   QuestionStructure,
   QuestionType,
@@ -37,6 +40,8 @@ interface BuilderModalProps {
   onClearUnits: () => void;
   difficulty: DifficultyLevel;
   onDifficultyChange: (value: DifficultyLevel) => void;
+  purpose: ExamPurpose;
+  onPurposeChange: (value: ExamPurpose) => void;
   structure: QuestionStructure;
   onStructureChange: (value: QuestionStructure) => void;
   questionCount: number;
@@ -70,6 +75,8 @@ export function BuilderModal({
   onClearUnits,
   difficulty,
   onDifficultyChange,
+  purpose,
+  onPurposeChange,
   structure,
   onStructureChange,
   questionCount,
@@ -122,6 +129,7 @@ export function BuilderModal({
       : `全${questionCount}問`;
 
   const summaryText = [
+    formatPurposeLabel(purpose),
     formatGradeLabel(grade),
     formatFieldLabel(field),
     selectedUnits.length > 0 ? `単元 ${selectedUnits.length}件` : '単元おまかせ',
@@ -171,6 +179,41 @@ export function BuilderModal({
         <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Left Column */}
           <div className="space-y-4">
+            {/* Purpose selector */}
+            <div>
+              <label className="block text-xs font-bold text-[#334155] mb-1.5">
+                問題作成の目的
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {EXAM_PURPOSE_OPTIONS.map((opt) => {
+                  const active = purpose === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => onPurposeChange(opt.value)}
+                      className={`py-2 px-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F172A]'
+                          : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      <span
+                        className={`block text-xs whitespace-nowrap ${
+                          active ? 'font-bold text-[#0F766E]' : 'font-medium'
+                        }`}
+                      >
+                        {opt.label}
+                      </span>
+                      <span className="block text-[10px] text-[#64748B] whitespace-nowrap mt-0.5">
+                        {opt.note}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Structure selector */}
             <div>
               <label className="block text-xs font-bold text-[#334155] mb-1.5">
