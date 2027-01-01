@@ -1,0 +1,6 @@
+{
+  "name": "理科ラボ問題集",
+  "description": "中学1〜3年の物理・化学・生物・地学に対応した練習問題の作成・演習・印刷アプリです。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
