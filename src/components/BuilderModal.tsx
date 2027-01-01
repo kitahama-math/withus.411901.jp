@@ -56,6 +56,10 @@ interface BuilderModalProps {
   onOrderPresetChange: (value: string) => void;
   customFocus: string;
   onCustomFocusChange: (value: string) => void;
+  includeDiagrams: boolean;
+  onIncludeDiagramsChange: (value: boolean) => void;
+  autoBalance: boolean;
+  onAutoBalanceChange: (value: boolean) => void;
   isGenerating: boolean;
   onGenerate: () => void;
   error: string | null;
@@ -91,6 +95,10 @@ export function BuilderModal({
   onOrderPresetChange,
   customFocus,
   onCustomFocusChange,
+  includeDiagrams,
+  onIncludeDiagramsChange,
+  autoBalance,
+  onAutoBalanceChange,
   isGenerating,
   onGenerate,
   error,
@@ -212,6 +220,11 @@ export function BuilderModal({
                   );
                 })}
               </div>
+              {purpose === 'entrance_exam' && (
+                <p className="mt-1.5 text-[11px] text-[#0F766E] leading-snug">
+                  「全学年・全分野」に自動設定し、学年横断・分野融合の総合問題と複数分野のバランス出題を優先します。
+                </p>
+              )}
             </div>
 
             {/* Structure selector */}
@@ -475,6 +488,42 @@ export function BuilderModal({
                 })}
               </div>
             </div>
+
+            {/* Include diagrams toggle */}
+            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] cursor-pointer hover:border-[#CBD5E1] transition-colors">
+              <input
+                type="checkbox"
+                checked={includeDiagrams}
+                onChange={(e) => onIncludeDiagramsChange(e.target.checked)}
+                className="accent-[#0F766E] w-4 h-4 mt-0.5 shrink-0"
+              />
+              <span className="min-w-0">
+                <span className="block text-xs font-bold text-[#0F172A]">
+                  問題に図を入れる（実験装置・グラフ・模式図）
+                </span>
+                <span className="block mt-0.5 text-[11px] text-[#64748B]">
+                  単元に合わせた白黒印刷向けの図を自動で差し込みます（作成後に変更・画像追加も可能）
+                </span>
+              </span>
+            </label>
+
+            {/* Auto-balance question count toggle */}
+            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] cursor-pointer hover:border-[#CBD5E1] transition-colors">
+              <input
+                type="checkbox"
+                checked={autoBalance}
+                onChange={(e) => onAutoBalanceChange(e.target.checked)}
+                className="accent-[#0F766E] w-4 h-4 mt-0.5 shrink-0"
+              />
+              <span className="min-w-0">
+                <span className="block text-xs font-bold text-[#0F172A]">
+                  配点・余白に応じて問題数を自動調整する
+                </span>
+                <span className="block mt-0.5 text-[11px] text-[#64748B]">
+                  100点で割り切りにくい問題数や問題数が少なすぎる場合、5・10・15・20問などへ自動で増やして整えます
+                </span>
+              </span>
+            </label>
           </div>
 
           {/* Right Column */}

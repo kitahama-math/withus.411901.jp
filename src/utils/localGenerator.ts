@@ -3,8 +3,13 @@ import {
   formatFieldLabel,
   formatGradeLabel,
 } from '../data/curriculum';
+import {
+  findDefaultDiagramForUnit,
+  getSectionDefaultDiagram,
+} from '../data/diagrams';
 import { getAllBankQuestions, SECTION_BANK } from '../data/questionBank';
 import type {
+  DiagramData,
   DifficultyLevel,
   ExamPurpose,
   GradeLevel,
@@ -16,9 +21,18 @@ import type {
   SwapAction,
   Worksheet,
 } from '../types';
+import {
+  distribute100PointsToWorksheet,
+  getRecommendedCleanCount,
+} from './storage';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function cloneDiagram(d: DiagramData | undefined): DiagramData | undefined {
+  if (!d) return undefined;
+  return { ...d };
 }
 
 function cloneQuestion(q: ScienceQuestion, number: number): ScienceQuestion {
@@ -26,6 +40,7 @@ function cloneQuestion(q: ScienceQuestion, number: number): ScienceQuestion {
     ...q,
     id: makeId('q'),
     number,
+    diagram: cloneDiagram(q.diagram),
     choices: q.choices ? [...q.choices] : undefined,
     acceptedAnswers: q.acceptedAnswers ? [...q.acceptedAnswers] : undefined,
     rubricPoints: q.rubricPoints ? [...q.rubricPoints] : undefined,
@@ -42,12 +57,19 @@ function cloneQuestion(q: ScienceQuestion, number: number): ScienceQuestion {
 function cloneSection(
   sec: ScienceSection,
   sectionNumber: number,
-  subQuestions: ScienceQuestion[]
+  subQuestions: ScienceQuestion[],
+  includeDiagrams = true
 ): ScienceSection {
+  const defaultDiag = includeDiagrams
+    ? cloneDiagram(sec.diagram) ?? getSectionDefaultDiagram(sec.id)
+    : undefined;
   return {
     ...sec,
     id: makeId('sec'),
     number: sectionNumber,
+    diagram: defaultDiag,
+    isCrossCurricular: sec.isCrossCurricular,
+    crossTags: sec.crossTags ? [...sec.crossTags] : undefined,
     tableData: sec.tableData
       ? {
           caption: sec.tableData.caption,
@@ -128,6 +150,8 @@ export interface LocalGenerateParams {
   questionTypes: QuestionType[];
   orderPreset: string;
   customFocus: string;
+  includeDiagrams?: boolean;
+  autoBalance?: boolean;
 }
 
 export interface LocalGenerateResult {
@@ -136,6 +160,7 @@ export interface LocalGenerateResult {
   sections: ScienceSection[];
   questions: ScienceQuestion[];
   usedFallbackScope: boolean;
+  adjustedFromCount?: number;
 }
 
 export function generateLocalWorksheet(
@@ -145,6 +170,7 @@ export function generateLocalWorksheet(
     params.title.trim() ||
     `${formatGradeLabel(params.grade)} ${formatFieldLabel(params.field)} ${formatDifficultyLabel(params.difficulty)}プリント`;
 
+  const includeDiagrams = params.includeDiagrams !== false;
   const allBank = getAllBankQuestions();
 
   if (params.structure === 'grouped') {
@@ -161,6 +187,13 @@ export function generateLocalWorksheet(
       if (fieldMatch) score += 16;
       if (params.units.length > 0 && unitMatch) score += 30;
       if (params.orderPreset === 'table_analysis' && sec.tableData) score += 5;
+
+      // Strongly boost cross-grade, cross-field fusion sections for entrance_exam
+      if (params.purpose === 'entrance_exam' && sec.isCrossCurricular) {
+        score += 28;
+      } else if (params.purpose === 'proficiency_test' && sec.isCrossCurricular) {
+        score += 10;
+      }
 
       const secText = `${sec.title} ${sec.unit} ${sec.leadText} ${sec.subQuestions
         .map((q) => q.question + q.answer)
@@ -181,9 +214,41 @@ export function generateLocalWorksheet(
     const strictCount = scoredSections.filter((s) => s.strictMatch).length;
     const usedFallbackScope = strictCount < targetSections;
 
-    const orderedSections = shuffleWithTieBreak(
+    const candidatePool = shuffleWithTieBreak(
       scoredSections.map(({ item, score }) => ({ item, score }))
     );
+
+    // For cross-grade/cross-field modes (especially entrance_exam), diversify across fields & grades
+    const shouldDiversifySections =
+      params.units.length === 0 &&
+      (params.purpose === 'entrance_exam' || (params.grade === 'all' && params.field === 'all'));
+
+    const orderedSections: ScienceSection[] = [];
+    if (shouldDiversifySections) {
+      const remaining = [...candidatePool];
+      const usedFields = new Set<string>();
+      const usedGrades = new Set<string>();
+
+      while (orderedSections.length < targetSections && remaining.length > 0) {
+        let pickIdx = 0;
+        if (orderedSections.length > 0) {
+          const idxBoth = remaining.findIndex(
+            (s) => !usedFields.has(s.field) && !usedGrades.has(s.grade)
+          );
+          const idxField = remaining.findIndex((s) => !usedFields.has(s.field));
+          const idxGrade = remaining.findIndex((s) => !usedGrades.has(s.grade));
+          if (idxBoth !== -1) pickIdx = idxBoth;
+          else if (idxField !== -1) pickIdx = idxField;
+          else if (idxGrade !== -1) pickIdx = idxGrade;
+        }
+        const [picked] = remaining.splice(pickIdx, 1);
+        orderedSections.push(picked);
+        usedFields.add(picked.field);
+        usedGrades.add(picked.grade);
+      }
+    } else {
+      orderedSections.push(...candidatePool);
+    }
 
     const chosenSections: ScienceSection[] = [];
     for (let i = 0; i < targetSections; i++) {
@@ -228,15 +293,45 @@ export function generateLocalWorksheet(
       // Keep nice progression from basic to advanced inside each section
       pickedSubs.sort((a, b) => difficultyRank(a.difficulty) - difficultyRank(b.difficulty));
 
-      chosenSections.push(cloneSection(baseSec, i + 1, pickedSubs));
+      chosenSections.push(cloneSection(baseSec, i + 1, pickedSubs, includeDiagrams));
+    }
+
+    let finalSections = chosenSections;
+    let adjustedFromCount: number | undefined;
+    const rawTotal = finalSections.reduce((sum, s) => sum + s.subQuestions.length, 0);
+    if (params.autoBalance !== false) {
+      const targetClean = getRecommendedCleanCount(rawTotal, rawTotal <= 3);
+      if (targetClean && targetClean > rawTotal) {
+        const draft: Worksheet = {
+          id: 'tmp',
+          title: defaultTitle,
+          grade: params.grade,
+          field: params.field,
+          units: params.units,
+          difficulty: params.difficulty,
+          purpose: params.purpose,
+          questionTypes: params.questionTypes,
+          structure: 'grouped',
+          createdAt: '',
+          questions: [],
+          sections: finalSections,
+        };
+        const expanded = expandWorksheetToCount(draft, targetClean, includeDiagrams);
+        finalSections = expanded.sections ?? finalSections;
+        const afterTotal = finalSections.reduce((sum, s) => sum + s.subQuestions.length, 0);
+        if (afterTotal > rawTotal) {
+          adjustedFromCount = rawTotal;
+        }
+      }
     }
 
     return {
       structure: 'grouped',
       suggestedTitle: defaultTitle,
-      sections: chosenSections,
+      sections: finalSections,
       questions: [],
       usedFallbackScope,
+      adjustedFromCount,
     };
   }
 
@@ -271,14 +366,49 @@ export function generateLocalWorksheet(
     scoredQuestions.map(({ item, score }) => ({ item, score }))
   );
 
-  // Deduplicate by question text so there are no identical questions
+  // Deduplicate by question text and diversify across grades & fields for cross-curricular modes
+  const shouldDiversifyFlat =
+    params.units.length === 0 &&
+    (params.purpose === 'entrance_exam' || (params.grade === 'all' && params.field === 'all'));
+
   const uniqueList: ScienceQuestion[] = [];
   const seen = new Set<string>();
-  for (const q of ranked) {
-    if (uniqueList.length >= targetCount) break;
-    if (seen.has(q.question)) continue;
-    seen.add(q.question);
-    uniqueList.push(cloneQuestion(q, uniqueList.length + 1));
+
+  if (shouldDiversifyFlat) {
+    const remaining = ranked.filter((q) => {
+      if (seen.has(q.question)) return false;
+      seen.add(q.question);
+      return true;
+    });
+    const fieldCounts = new Map<string, number>();
+    const gradeCounts = new Map<string, number>();
+    while (uniqueList.length < targetCount && remaining.length > 0) {
+      let bestIdx = 0;
+      let bestPenalty = Infinity;
+      const scanLimit = Math.min(remaining.length, 24);
+      for (let i = 0; i < scanLimit; i++) {
+        const q = remaining[i];
+        const penalty =
+          (fieldCounts.get(q.field) ?? 0) * 3 +
+          (gradeCounts.get(q.grade) ?? 0) * 2 +
+          i * 0.15;
+        if (penalty < bestPenalty) {
+          bestPenalty = penalty;
+          bestIdx = i;
+        }
+      }
+      const [picked] = remaining.splice(bestIdx, 1);
+      uniqueList.push(cloneQuestion(picked, uniqueList.length + 1));
+      fieldCounts.set(picked.field, (fieldCounts.get(picked.field) ?? 0) + 1);
+      gradeCounts.set(picked.grade, (gradeCounts.get(picked.grade) ?? 0) + 1);
+    }
+  } else {
+    for (const q of ranked) {
+      if (uniqueList.length >= targetCount) break;
+      if (seen.has(q.question)) continue;
+      seen.add(q.question);
+      uniqueList.push(cloneQuestion(q, uniqueList.length + 1));
+    }
   }
 
   // If still fewer than requested, cycle cleanly
@@ -289,23 +419,99 @@ export function generateLocalWorksheet(
     cursor++;
   }
 
+  // Attach matching textbook diagrams in flat mode (avoid duplicating identical diagrams back-to-back)
+  if (includeDiagrams) {
+    const usedPresetIds = new Set<string>();
+    for (const q of uniqueList) {
+      if (q.diagram) continue;
+      const found = findDefaultDiagramForUnit(q.unit, q.question);
+      if (found?.presetId && !usedPresetIds.has(found.presetId)) {
+        q.diagram = found;
+        usedPresetIds.add(found.presetId);
+      }
+    }
+  }
+
+  let finalQuestions = uniqueList;
+  let adjustedFromCount: number | undefined;
+  if (params.autoBalance !== false) {
+    const targetClean = getRecommendedCleanCount(finalQuestions.length, finalQuestions.length <= 3);
+    if (targetClean && targetClean > finalQuestions.length) {
+      const draft: Worksheet = {
+        id: 'tmp',
+        title: defaultTitle,
+        grade: params.grade,
+        field: params.field,
+        units: params.units,
+        difficulty: params.difficulty,
+        purpose: params.purpose,
+        questionTypes: params.questionTypes,
+        structure: 'flat',
+        createdAt: '',
+        questions: finalQuestions,
+        sections: [],
+      };
+      const expanded = expandWorksheetToCount(draft, targetClean, includeDiagrams);
+      finalQuestions = expanded.questions;
+      if (finalQuestions.length > uniqueList.length) {
+        adjustedFromCount = uniqueList.length;
+      }
+    }
+  }
+
   return {
     structure: 'flat',
     suggestedTitle: defaultTitle,
     sections: [],
-    questions: uniqueList,
+    questions: finalQuestions,
     usedFallbackScope,
+    adjustedFromCount,
   };
 }
 
-export function swapLocalQuestion(
-  question: ScienceQuestion,
-  action: SwapAction,
-  customInstruction: string,
-  existingTexts: Set<string>,
-  sectionContext?: ScienceSection
-): ScienceQuestion | null {
+export type SwapScope = 'same_unit' | 'same_field' | 'all';
+
+export interface SwapQuestionCandidate {
+  question: ScienceQuestion;
+  alreadyUsed: boolean;
+  score: number;
+}
+
+export interface SectionSwapCandidate {
+  section: ScienceSection;
+  alreadyUsed: boolean;
+  score: number;
+}
+
+function deterministicHash(str: string, seed: number): number {
+  let h = 2166136261 ^ seed;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967296;
+}
+
+export function listSwapQuestionCandidates(params: {
+  question: ScienceQuestion;
+  action: SwapAction;
+  scope: SwapScope;
+  keyword: string;
+  existingTexts: Set<string>;
+  sectionContext?: ScienceSection;
+  shuffleSeed?: number;
+}): SwapQuestionCandidate[] {
+  const {
+    question,
+    action,
+    scope,
+    keyword,
+    existingTexts,
+    sectionContext,
+    shuffleSeed = 0,
+  } = params;
   const allBank = getAllBankQuestions();
+  const targetUnit = sectionContext?.unit ?? question.unit;
   const desiredType: QuestionType | null =
     action === 'to_descriptive'
       ? 'descriptive'
@@ -317,70 +523,145 @@ export function swapLocalQuestion(
             ? 'short_answer'
             : null;
 
+  const currentRank = difficultyRank(question.difficulty);
   const targetDiffRank =
     action === 'easier'
-      ? Math.max(0, difficultyRank(question.difficulty) - 1)
+      ? Math.max(0, currentRank - 1)
       : action === 'harder'
-        ? Math.min(2, difficultyRank(question.difficulty) + 1)
-        : difficultyRank(question.difficulty);
+        ? Math.min(2, currentRank + 1)
+        : currentRank;
 
-  const candidates = allBank
-    .filter((q) => q.question !== question.question)
-    .map((q) => {
-      let score = 0;
-      if (!existingTexts.has(q.question)) score += 12;
-      if (q.unit === (sectionContext?.unit ?? question.unit)) score += 14;
-      if (q.field === question.field) score += 10;
-      if (q.grade === question.grade) score += 6;
+  const kwCleaned = keyword
+    .split(/[\s、,・。/]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 1);
 
-      if (desiredType) {
-        score += q.type === desiredType ? 25 : -10;
-      } else if (action === 'similar') {
-        score += q.type === question.type ? 6 : 0;
-      }
+  const candidates: SwapQuestionCandidate[] = [];
 
+  for (const q of allBank) {
+    // Always exclude the exact current question
+    if (q.question === question.question) continue;
+
+    // Scope filter
+    if (scope === 'same_unit' && q.unit !== targetUnit) continue;
+    if (scope === 'same_field' && q.field !== question.field) continue;
+
+    // Action strict filters where expected
+    if (desiredType && q.type !== desiredType) continue;
+    if (action === 'easier') {
+      const r = difficultyRank(q.difficulty);
+      if (currentRank > 0 ? r >= currentRank : r !== 0) continue;
+    }
+    if (action === 'harder') {
+      const r = difficultyRank(q.difficulty);
+      if (currentRank < 2 ? r <= currentRank : r !== 2) continue;
+    }
+
+    // Keyword filter (substring match across text, unit, answer, keyPoint, choices)
+    if (kwCleaned.length > 0) {
+      const haystack = `${q.unit} ${q.question} ${q.answer} ${q.keyPoint} ${q.choices?.join(' ') ?? ''}`;
+      const allHit = kwCleaned.every((kw) => haystack.includes(kw));
+      if (!allHit) continue;
+    }
+
+    const alreadyUsed = existingTexts.has(q.question);
+    let score = 0;
+    if (!alreadyUsed) score += 100;
+    if (q.unit === targetUnit) score += 20;
+    if (q.field === question.field) score += 12;
+    if (q.grade === question.grade) score += 6;
+
+    if (action === 'similar') {
+      if (q.type === question.type) score += 8;
+      if (q.difficulty === question.difficulty) score += 6;
+    } else if (action === 'replace') {
+      if (q.type !== question.type) score += 3;
+    } else {
       const diffGap = Math.abs(difficultyRank(q.difficulty) - targetDiffRank);
-      if (action === 'easier' || action === 'harder') {
-        score += diffGap === 0 ? 18 : diffGap === 1 ? 6 : -6;
-      } else {
-        score += diffGap === 0 ? 4 : diffGap === 1 ? 2 : 0;
-      }
+      score += diffGap === 0 ? 5 : diffGap === 1 ? 2 : 0;
+    }
 
-      if (customInstruction.trim()) {
-        score += matchesKeywords(
-          `${q.unit} ${q.question} ${q.answer} ${q.keyPoint}`,
-          customInstruction
-        ) * 4;
-      }
+    candidates.push({ question: q, alreadyUsed, score });
+  }
 
-      return { item: q, score };
+  if (shuffleSeed > 0) {
+    // Keep unused ahead of alreadyUsed while shuffling within each group so every click surfaces fresh questions
+    candidates.sort((a, b) => {
+      if (a.alreadyUsed !== b.alreadyUsed) return a.alreadyUsed ? 1 : -1;
+      const ha = deterministicHash(a.question.id + a.question.question, shuffleSeed);
+      const hb = deterministicHash(b.question.id + b.question.question, shuffleSeed);
+      return hb - ha;
     });
+  } else {
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.question.id.localeCompare(b.question.id);
+    });
+  }
 
-  const sorted = shuffleWithTieBreak(candidates);
-  if (sorted.length === 0) return null;
-  return cloneQuestion(sorted[0], question.number);
+  return candidates;
 }
 
-export function regenerateLocalSection(
-  section: ScienceSection,
-  usedTitles: Set<string>,
-  questionTypes: QuestionType[],
-  difficulty: DifficultyLevel
-): ScienceSection | null {
-  const candidates = SECTION_BANK.filter((s) => s.title !== section.title).map((sec) => {
+export function buildSwappedQuestion(
+  candidate: ScienceQuestion,
+  number: number,
+  points?: number
+): ScienceQuestion {
+  const cloned = cloneQuestion(candidate, number);
+  if (typeof points === 'number') {
+    cloned.points = points;
+  }
+  return cloned;
+}
+
+export function listSectionSwapCandidates(params: {
+  section: ScienceSection;
+  usedTitles: Set<string>;
+  fieldFilter: ScienceField;
+  keyword: string;
+}): SectionSwapCandidate[] {
+  const { section, usedTitles, fieldFilter, keyword } = params;
+  const kwCleaned = keyword
+    .split(/[\s、,・。/]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 1);
+
+  const list: SectionSwapCandidate[] = [];
+  for (const sec of SECTION_BANK) {
+    if (sec.title === section.title) continue;
+    if (fieldFilter !== 'all' && sec.field !== fieldFilter) continue;
+    if (kwCleaned.length > 0) {
+      const haystack = `${sec.title} ${sec.unit} ${sec.leadText} ${sec.crossTags?.join(' ') ?? ''}`;
+      if (!kwCleaned.every((kw) => haystack.includes(kw))) continue;
+    }
+
+    const alreadyUsed = usedTitles.has(sec.title);
     let score = 0;
-    if (!usedTitles.has(sec.title)) score += 20;
-    if (sec.grade === section.grade) score += 12;
-    if (sec.field === section.field) score += 10;
-    return { item: sec, score };
+    if (!alreadyUsed) score += 100;
+    if (sec.field === section.field) score += 16;
+    if (sec.grade === section.grade) score += 10;
+    if (sec.isCrossCurricular) score += 6;
+
+    list.push({ section: sec, alreadyUsed, score });
+  }
+
+  list.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.section.id.localeCompare(b.section.id);
   });
 
-  const sorted = shuffleWithTieBreak(candidates);
-  if (sorted.length === 0) return null;
+  return list;
+}
 
-  const picked = sorted[0];
-  const subCount = Math.max(1, section.subQuestions.length);
-  const rankedSubs = picked.subQuestions
+export function buildSwappedSection(
+  template: ScienceSection,
+  targetSection: ScienceSection,
+  questionTypes: QuestionType[],
+  difficulty: DifficultyLevel,
+  includeDiagrams = true
+): ScienceSection {
+  const subCount = Math.max(1, targetSection.subQuestions.length);
+  const rankedSubs = template.subQuestions
     .map((sq) => {
       let qScore = 0;
       if (questionTypes.includes(sq.type)) qScore += 3;
@@ -393,7 +674,53 @@ export function regenerateLocalSection(
     .slice(0, subCount)
     .sort((a, b) => difficultyRank(a.difficulty) - difficultyRank(b.difficulty));
 
-  return cloneSection(picked, section.number, rankedSubs);
+  const next = cloneSection(template, targetSection.number, rankedSubs, includeDiagrams);
+  return {
+    ...next,
+    subQuestions: next.subQuestions.map((sq, idx) => ({
+      ...sq,
+      points: targetSection.subQuestions[idx]?.points ?? sq.points,
+    })),
+  };
+}
+
+export function swapLocalQuestion(
+  question: ScienceQuestion,
+  action: SwapAction,
+  customInstruction: string,
+  existingTexts: Set<string>,
+  sectionContext?: ScienceSection
+): ScienceQuestion | null {
+  const list = listSwapQuestionCandidates({
+    question,
+    action,
+    scope: 'same_field',
+    keyword: customInstruction,
+    existingTexts,
+    sectionContext,
+    shuffleSeed: Date.now() & 0xffff,
+  });
+  if (list.length === 0) return null;
+  return buildSwappedQuestion(list[0].question, question.number, question.points);
+}
+
+export function regenerateLocalSection(
+  section: ScienceSection,
+  usedTitles: Set<string>,
+  questionTypes: QuestionType[],
+  difficulty: DifficultyLevel
+): ScienceSection | null {
+  const list = listSectionSwapCandidates({
+    section,
+    usedTitles,
+    fieldFilter: 'all',
+    keyword: '',
+  });
+  if (list.length === 0) return null;
+  const unused = list.filter((c) => !c.alreadyUsed);
+  const pool = unused.length > 0 ? unused : list;
+  const picked = pool[Math.floor(Math.random() * pool.length)].section;
+  return buildSwappedSection(picked, section, questionTypes, difficulty, true);
 }
 
 export function pickLocalAdditionalQuestion(
@@ -436,6 +763,97 @@ export function pickLocalAdditionalQuestion(
   const sorted = shuffleWithTieBreak(scored);
   if (sorted.length === 0) return null;
   return cloneQuestion(sorted[0], nextNumber);
+}
+
+/**
+ * Increase a worksheet's question count to `targetCount` so whitespace is balanced
+ * and 100-point scoring splits cleanly.
+ */
+export function expandWorksheetToCount(
+  worksheet: Worksheet,
+  targetCount: number,
+  includeDiagrams = true
+): Worksheet {
+  const isGrouped =
+    worksheet.structure === 'grouped' &&
+    Array.isArray(worksheet.sections) &&
+    worksheet.sections.length > 0;
+
+  if (isGrouped && worksheet.sections) {
+    const sections: ScienceSection[] = worksheet.sections.map((s) => ({
+      ...s,
+      subQuestions: s.subQuestions.map((q) => ({ ...q })),
+    }));
+    let currentTotal = sections.reduce((sum, s) => sum + s.subQuestions.length, 0);
+    let need = targetCount - currentTotal;
+    if (need <= 0) return distribute100PointsToWorksheet(worksheet);
+
+    // If adding 3 or more questions, append a fresh diverse section first!
+    if (need >= 3) {
+      const usedTitles = new Set(sections.map((s) => s.title));
+      const usedFields = new Set(sections.map((s) => s.field));
+      const usedGrades = new Set(sections.map((s) => s.grade));
+      const candidates = SECTION_BANK.filter((s) => !usedTitles.has(s.title)).map((sec) => {
+        let score = 0;
+        if (worksheet.grade === 'all' || sec.grade === worksheet.grade) score += 16;
+        if (worksheet.field === 'all' || sec.field === worksheet.field) score += 14;
+        if (worksheet.units.length > 0 && worksheet.units.includes(sec.unit)) score += 22;
+        if (worksheet.purpose === 'entrance_exam' && sec.isCrossCurricular) score += 26;
+        if (!usedFields.has(sec.field)) score += 8;
+        if (!usedGrades.has(sec.grade)) score += 5;
+        return { item: sec, score };
+      });
+      const ranked = shuffleWithTieBreak(candidates);
+      if (ranked.length > 0) {
+        const picked = ranked[0];
+        const takeSubs = Math.min(picked.subQuestions.length, need);
+        const cloned = cloneSection(
+          picked,
+          sections.length + 1,
+          picked.subQuestions.slice(0, takeSubs),
+          includeDiagrams
+        );
+        sections.push(cloned);
+        currentTotal += cloned.subQuestions.length;
+        need = targetCount - currentTotal;
+      }
+    }
+
+    // Top up remaining questions evenly across existing sections (shortest section first)
+    let safety = 0;
+    while (need > 0 && safety < 20) {
+      safety += 1;
+      const shortest = [...sections].sort(
+        (a, b) => a.subQuestions.length - b.subQuestions.length
+      )[0];
+      const workingWs: Worksheet = { ...worksheet, sections };
+      const picked = pickLocalAdditionalQuestion(workingWs, shortest.id);
+      if (!picked) break;
+      shortest.subQuestions.push({
+        ...picked,
+        number: shortest.subQuestions.length + 1,
+      });
+      need -= 1;
+    }
+
+    return distribute100PointsToWorksheet({ ...worksheet, sections });
+  }
+
+  // Flat mode
+  const questions = worksheet.questions.map((q) => ({ ...q }));
+  let safety = 0;
+  while (questions.length < targetCount && safety < 30) {
+    safety += 1;
+    const workingWs: Worksheet = { ...worksheet, questions };
+    const picked = pickLocalAdditionalQuestion(workingWs);
+    if (!picked) break;
+    questions.push({
+      ...picked,
+      number: questions.length + 1,
+    });
+  }
+
+  return distribute100PointsToWorksheet({ ...worksheet, questions });
 }
 
 export function exportWorksheetsJsonFile(worksheets: Worksheet[]): string {

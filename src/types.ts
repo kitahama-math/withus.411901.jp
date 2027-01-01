@@ -33,6 +33,14 @@ export interface TableData {
   rows: string[][];
 }
 
+export interface DiagramData {
+  kind: 'svg_preset' | 'image';
+  presetId?: string;
+  imageUrl?: string;
+  caption?: string;
+  widthPercent?: number; // 40 - 100
+}
+
 export interface ScienceQuestion {
   id: string;
   number: number; // In flat mode: [1], [2]. In grouped mode: (1), (2) within section
@@ -42,6 +50,7 @@ export interface ScienceQuestion {
   type: QuestionType;
   difficulty: DifficultyLevel;
   question: string;
+  diagram?: DiagramData;
   tableData?: TableData;
   choices?: string[];
   answer: string;
@@ -63,7 +72,10 @@ export interface ScienceSection {
   unit: string;
   title: string;
   leadText: string;
+  diagram?: DiagramData;
   tableData?: TableData;
+  isCrossCurricular?: boolean;
+  crossTags?: string[];
   subQuestions: ScienceQuestion[];
 }
 
@@ -99,6 +111,7 @@ export interface GenerateProblemsPayload {
   questionTypes: QuestionType[];
   orderPreset?: string;
   customFocus?: string;
+  includeDiagrams?: boolean;
 }
 
 export type AppNavTab = 'create' | 'saved';
@@ -130,5 +143,6 @@ export interface PrintSettings {
   showHints: boolean;
   showUnitMeta: boolean;
   showCommonMistake: boolean;
+  showDiagrams: boolean;
   headerStyle: HeaderStyle;
 }

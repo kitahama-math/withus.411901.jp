@@ -11,6 +11,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   showHints: false,
   showUnitMeta: true,
   showCommonMistake: true,
+  showDiagrams: true,
   headerStyle: 'test',
 };
 
@@ -74,27 +75,72 @@ export function getTotalPoints(worksheet: Worksheet): number {
   );
 }
 
+function typeWeightPriority(q: ScienceQuestion): number {
+  if (q.type === 'descriptive') return 0;
+  if (q.type === 'calculation') return 1;
+  if (q.type === 'short_answer') return 2;
+  return 3;
+}
+
+function buildCleanPointValues(questions: ScienceQuestion[]): number[] {
+  const n = questions.length;
+  if (n === 0) return [];
+  if (100 % n === 0) {
+    return questions.map(() => 100 / n);
+  }
+
+  // Prefer multiples of 5 for easy grading whenever n <= 20
+  if (n <= 20) {
+    const units = 20; // 20 * 5 = 100
+    const baseUnits = Math.floor(units / n);
+    let remUnits = units - baseUnits * n;
+    const values = questions.map(() => baseUnits * 5);
+    const rankedIdx = questions
+      .map((q, idx) => ({ idx, prio: typeWeightPriority(q) }))
+      .sort((a, b) => a.prio - b.prio || a.idx - b.idx);
+    let cursor = 0;
+    while (remUnits > 0) {
+      values[rankedIdx[cursor % rankedIdx.length].idx] += 5;
+      remUnits -= 1;
+      cursor += 1;
+    }
+    return values;
+  }
+
+  const base = Math.floor(100 / n);
+  let remainder = 100 - base * n;
+  const values = questions.map(() => base);
+  const rankedIdx = questions
+    .map((q, idx) => ({ idx, prio: typeWeightPriority(q) }))
+    .sort((a, b) => a.prio - b.prio || a.idx - b.idx);
+  let cursor = 0;
+  while (remainder > 0) {
+    values[rankedIdx[cursor % rankedIdx.length].idx] += 1;
+    remainder -= 1;
+    cursor += 1;
+  }
+  return values;
+}
+
 export function assignDefaultPoints(questions: ScienceQuestion[]): ScienceQuestion[] {
   if (questions.length === 0) return questions;
-  const base = Math.floor(100 / questions.length);
-  const remainder = 100 - base * questions.length;
+  const values = buildCleanPointValues(questions);
   return questions.map((q, idx) => ({
     ...q,
-    points: base + (idx < remainder ? 1 : 0),
+    points: values[idx],
   }));
 }
 
 export function distribute100PointsToWorksheet(worksheet: Worksheet): Worksheet {
   if (isGroupedWorksheet(worksheet) && worksheet.sections) {
-    const totalSub = worksheet.sections.reduce((acc, s) => acc + s.subQuestions.length, 0);
-    if (totalSub === 0) return worksheet;
-    const base = Math.floor(100 / totalSub);
-    const remainder = 100 - base * totalSub;
+    const flat = worksheet.sections.flatMap((s) => s.subQuestions);
+    if (flat.length === 0) return worksheet;
+    const values = buildCleanPointValues(flat);
     let cursor = 0;
     const sections: ScienceSection[] = worksheet.sections.map((section) => ({
       ...section,
       subQuestions: section.subQuestions.map((q) => {
-        const pts = base + (cursor < remainder ? 1 : 0);
+        const pts = values[cursor];
         cursor += 1;
         return { ...q, points: pts };
       }),
@@ -106,4 +152,35 @@ export function distribute100PointsToWorksheet(worksheet: Worksheet): Worksheet 
     ...worksheet,
     questions: assignDefaultPoints(worksheet.questions),
   };
+}
+
+export function isUniformPointCount(count: number): boolean {
+  return count > 0 && 100 % count === 0;
+}
+
+export function summarizePointTarget(targetCount: number): string {
+  if (targetCount > 0 && 100 % targetCount === 0) {
+    return `全問${100 / targetCount}点`;
+  }
+  if (targetCount === 12) return '10点×8・5点×4';
+  if (targetCount === 15) return '10点×5・5点×10';
+  return '100点配分';
+}
+
+export function getRecommendedCleanCount(
+  currentCount: number,
+  hasExcessWhitespace: boolean
+): number | null {
+  if (currentCount <= 0 || currentCount >= 25) return null;
+
+  const isUniform = 100 % currentCount === 0;
+  if (isUniform && !hasExcessWhitespace) return null;
+
+  const candidates = [5, 10, 15, 20, 25];
+  for (const c of candidates) {
+    if (c > currentCount) {
+      return c;
+    }
+  }
+  return null;
 }

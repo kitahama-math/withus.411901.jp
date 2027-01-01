@@ -3,6 +3,7 @@ import {
   BookmarkCheck,
   Download,
   Loader2,
+  PlusCircle,
   Printer,
   SlidersHorizontal,
   Sparkles,
@@ -20,6 +21,14 @@ import type {
 } from '../types';
 import { getTotalPoints } from '../utils/storage';
 
+export interface BalanceSuggestion {
+  currentCount: number;
+  targetCount: number;
+  addCount: number;
+  reason: string;
+  pointSummary: string;
+}
+
 interface PrintToolbarProps {
   worksheet: Worksheet;
   activeTab: SheetTab;
@@ -36,6 +45,8 @@ interface PrintToolbarProps {
   onOpenBuilder: () => void;
   onUpdateMeta: (patch: Partial<Pick<Worksheet, 'title' | 'headerNote' | 'dateLabel'>>) => void;
   onAutoDistributePoints: () => void;
+  balanceSuggestion?: BalanceSuggestion | null;
+  onAdjustQuestionCount?: (targetCount: number) => void;
 }
 
 const SHEET_TABS: { id: SheetTab; label: string }[] = [
@@ -61,6 +72,8 @@ export function PrintToolbar({
   onOpenBuilder,
   onUpdateMeta,
   onAutoDistributePoints,
+  balanceSuggestion = null,
+  onAdjustQuestionCount,
 }: PrintToolbarProps) {
   const [showLayoutPanel, setShowLayoutPanel] = useState(false);
   const totalPoints = getTotalPoints(worksheet);
@@ -154,6 +167,11 @@ export function PrintToolbar({
             type="button"
             disabled={isExportingPdf}
             onClick={onExportPdf}
+            title={
+              printScope === 'all' || printScope === 'student' || printScope === 'teacher'
+                ? '各用紙を別々のPDFファイルにし、1つのフォルダ（ZIP）でダウンロードします'
+                : '選択した用紙をPDFファイルでダウンロードします'
+            }
             className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D9488] disabled:bg-[#94A3B8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
           >
             {isExportingPdf ? (
@@ -164,7 +182,11 @@ export function PrintToolbar({
             ) : (
               <>
                 <Download className="w-3.5 h-3.5" />
-                <span>PDF出力</span>
+                <span>
+                  {printScope === 'all' || printScope === 'student' || printScope === 'teacher'
+                    ? 'PDF一括出力'
+                    : 'PDF出力'}
+                </span>
               </>
             )}
           </button>
@@ -179,6 +201,27 @@ export function PrintToolbar({
           </button>
         </div>
       </div>
+
+      {/* Balance adjustment suggestion bar */}
+      {balanceSuggestion && onAdjustQuestionCount && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] text-xs text-[#115E59]">
+          <span className="min-w-0 leading-snug">
+            {balanceSuggestion.reason}：{balanceSuggestion.currentCount}問 →{' '}
+            <strong className="font-bold text-[#0F766E]">
+              {balanceSuggestion.targetCount}問（{balanceSuggestion.pointSummary}）
+            </strong>
+            にするとバランスよく整います
+          </span>
+          <button
+            type="button"
+            onClick={() => onAdjustQuestionCount(balanceSuggestion.targetCount)}
+            className="px-3 py-1 rounded-md bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            <span>＋{balanceSuggestion.addCount}問で調整</span>
+          </button>
+        </div>
+      )}
 
       {/* Row 2: Layout settings */}
       {showLayoutPanel && (
@@ -342,7 +385,18 @@ export function PrintToolbar({
                   }
                   className="accent-[#0F766E] w-3.5 h-3.5"
                 />
-                <span>問題ごとに単元を表示</span>
+                <span>解答・解説に分野・単元を表示</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={settings.showDiagrams}
+                  onChange={(e) =>
+                    onSettingsChange({ ...settings, showDiagrams: e.target.checked })
+                  }
+                  className="accent-[#0F766E] w-3.5 h-3.5"
+                />
+                <span>図の表示</span>
               </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                 <input

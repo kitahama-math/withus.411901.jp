@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { QuestionType, ScienceQuestion, TableData } from '../types';
+import { DiagramEditorControl } from './DiagramEditorControl';
 
 interface QuestionInlineEditorProps {
   question: ScienceQuestion;
@@ -15,6 +16,7 @@ export function QuestionInlineEditor({
 }: QuestionInlineEditorProps) {
   const [draft, setDraft] = useState<ScienceQuestion>({
     ...question,
+    diagram: question.diagram ? { ...question.diagram } : undefined,
     choices: question.choices ? [...question.choices] : undefined,
     tableData: question.tableData
       ? {
@@ -172,6 +174,14 @@ export function QuestionInlineEditor({
         </div>
       )}
 
+      {/* Optional diagram editor */}
+      <DiagramEditorControl
+        value={draft.diagram}
+        onChange={(nextDiagram) =>
+          setDraft((prev) => ({ ...prev, diagram: nextDiagram }))
+        }
+      />
+
       {/* Optional data table editor */}
       <div>
         <div className="flex items-center justify-between mb-1.5">
@@ -223,7 +233,7 @@ export function QuestionInlineEditor({
                               return { ...t, headers };
                             })
                           }
-                          className="w-full rounded border border-[#CBD5E1] bg-[#F1F5F9] px-2 py-1 font-bold"
+                          className="w-full rounded border border-[#CBD5E1] bg-[#F1F5F9] px-2 py-1 font-bold text-center"
                         />
                       </th>
                     ))}
@@ -244,7 +254,7 @@ export function QuestionInlineEditor({
                                 return { ...t, rows };
                               })
                             }
-                            className="w-full rounded border border-[#E2E8F0] px-2 py-1"
+                            className="w-full rounded border border-[#E2E8F0] px-2 py-1 text-center"
                           />
                         </td>
                       ))}

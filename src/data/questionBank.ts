@@ -1,4 +1,9 @@
 import type { ScienceQuestion, ScienceSection } from '../types';
+import { BIOLOGY_BANK } from './banks/biologyBank';
+import { CHEMISTRY_BANK } from './banks/chemistryBank';
+import { EARTH_BANK } from './banks/earthBank';
+import { PHYSICS_BANK } from './banks/physicsBank';
+import { EXPANDED_EXTRA_QUESTIONS } from './extraQuestionBank';
 
 export const SECTION_BANK: ScienceSection[] = [
   // ================= 中学1年 =================
@@ -1230,6 +1235,291 @@ export const SECTION_BANK: ScienceSection[] = [
       },
     ],
   },
+  // ================= 入試対策：学年横断・分野融合大問 =================
+  {
+    id: 'sec-exam-greenhouse',
+    number: 1,
+    grade: '3',
+    field: 'earth',
+    unit: '自然の恵みと環境保全',
+    title: '植物の光合成・炭素循環と地球温暖化',
+    isCrossCurricular: true,
+    crossTags: ['生物', '化学', '地学', '中1〜3'],
+    leadText:
+      '大気中の二酸化炭素（CO₂）濃度の変化と、植物・動物・化石燃料の燃焼による炭素の循環について、下の図と表をもとに考えよう。なお、1980年と2020年の大気中の CO₂ 濃度と世界の平均気温の推移は表のとおりである。',
+    tableData: {
+      caption: '大気中の CO₂ 濃度と平均気温の推移（モデル資料）',
+      headers: ['年', 'CO₂濃度〔ppm〕', '1980年を基準とした平均気温差〔℃〕'],
+      rows: [
+        ['1980年', '340', '0.0'],
+        ['2000年', '370', '+0.4'],
+        ['2020年', '415', '+0.9'],
+      ],
+    },
+    subQuestions: [
+      {
+        id: 'q-exam-greenhouse-1',
+        number: 1,
+        grade: '1',
+        field: 'biology',
+        unit: '植物の体のつくりとはたらき',
+        type: 'short_answer',
+        difficulty: 'basic',
+        question:
+          '植物が光のエネルギーを用いて、大気中から取り入れた二酸化炭素と根から吸収した水からデンプンなどの有機物と酸素をつくるはたらきを何というか。漢字3字で答えよ。',
+        answer: '光合成',
+        hint: '葉の葉緑体で行われ、二酸化炭素を吸収するはたらきです。',
+        explanation:
+          '植物は葉緑体で光合成を行い、CO₂と水から有機物（デンプンなど）とO₂をつくります。炭素循環において大気中のCO₂を減らす重要なはたらきです。',
+        keyPoint: '光合成はCO₂を取り入れて有機物とO₂をつくるはたらき（中1生物）。',
+      },
+      {
+        id: 'q-exam-greenhouse-2',
+        number: 2,
+        grade: '2',
+        field: 'chemistry',
+        unit: '原子・分子と化学反応式',
+        type: 'short_answer',
+        difficulty: 'standard',
+        question:
+          '化石燃料の主成分である炭素（C）が完全に燃焼して二酸化炭素（CO₂）が発生する反応を、化学反応式で表せ。',
+        answer: 'C + O₂ → CO₂',
+        acceptedAnswers: ['C+O₂→CO₂', 'C＋O₂→CO₂', 'C+O2→CO2'],
+        hint: '炭素原子1個と酸素分子1個が結びつきます。',
+        explanation:
+          '炭素 C が酸素 O₂ と結びついて二酸化炭素 CO₂ ができる酸化反応です。石炭や石油などの化石燃料を燃やすと、地中にあった炭素がCO₂として大気中へ放出されます。',
+        keyPoint: '炭素の完全燃焼：C + O₂ → CO₂（中2化学）。',
+        commonMistake: '酸素を「O」と書いてしまう間違いに注意しましょう。',
+      },
+      {
+        id: 'q-exam-greenhouse-3',
+        number: 3,
+        grade: '2',
+        field: 'chemistry',
+        unit: '化学変化と物質の質量',
+        type: 'calculation',
+        difficulty: 'advanced',
+        question:
+          '炭素 3 g が完全に燃焼すると、酸素 8 g と結びついて二酸化炭素が発生する。炭素 12 g が完全に燃焼したときに発生する二酸化炭素は何 g か。',
+        answer: '44',
+        acceptedAnswers: ['44 g', '44g'],
+        unitLabel: 'g',
+        hint: '質量保存の法則により、反応前後の総質量は等しくなります。',
+        explanation:
+          '炭素 3 g ＋ 酸素 8 g ＝ 二酸化炭素 11 g なので、発生するCO₂の質量は炭素の 11/3 倍です。炭素 12 g の場合は 12 × (11/3) ＝ 44 g となります。',
+        keyPoint: '炭素：酸素：CO₂ ＝ 3：8：11 の質量比（中2化学）。',
+      },
+      {
+        id: 'q-exam-greenhouse-4',
+        number: 4,
+        grade: '3',
+        field: 'biology',
+        unit: '進化と自然界のつり合い',
+        type: 'descriptive',
+        difficulty: 'advanced',
+        question:
+          '森林の大規模な伐採と化石燃料の大量消費が同時に進むと、大気中の CO₂ 濃度が急激に上昇して地球温暖化が進む理由を、「炭素の循環」という言葉を用いて説明せよ。',
+        answer:
+          '化石燃料の燃焼で大気中へ排出される炭素が増える一方、光合成でCO₂を吸収する植物が減り、炭素の循環のつり合いがくずれるため。',
+        hint: '「排出する量」と「吸収する量」のバランスの変化を対比して書きましょう。',
+        explanation:
+          '自然界では植物の光合成（吸収）と生物の呼吸・分解（放出）のバランスで炭素が循環しています。伐採による吸収減と燃焼による排出増が重なることでつり合いがくずれ、大気中のCO₂が急増します。',
+        keyPoint: '吸収（光合成）と排出（燃焼・呼吸）の収支変化を論理的に説明する。',
+        rubricPoints: ['「炭素の循環」の語句を使用', '排出量の増加と光合成による吸収量の減少を対比'],
+      },
+    ],
+  },
+  {
+    id: 'sec-exam-hydro-energy',
+    number: 2,
+    grade: '3',
+    field: 'physics',
+    unit: '仕事と力学的エネルギー',
+    title: '水の循環・ダム発電とエネルギー変換',
+    isCrossCurricular: true,
+    crossTags: ['地学', '物理', '化学', '中2〜3'],
+    leadText:
+      '雨として降った水が高い山地のダムに貯められ、低い場所へ落ちる力を利用して水力発電を行うしくみについて調べた。ダムから発電機までの落差を 50 m とし、質量 100 g にはたらく重力を 1 N とする。また、1000 W の電力を 1 時間使ったときの電力量や、電気を使った水の電気分解についてもあわせて考える。',
+    tableData: {
+      caption: 'ダム発電とエネルギー利用の条件',
+      headers: ['項目', '数値'],
+      rows: [
+        ['1秒間に落ちる水の質量', '200 kg'],
+        ['水面から発電機までの落差', '50 m'],
+        ['発電のエネルギー変換効率', '80 %'],
+      ],
+    },
+    subQuestions: [
+      {
+        id: 'q-exam-hydro-1',
+        number: 1,
+        grade: '2',
+        field: 'earth',
+        unit: '気象観測と湿度・露点',
+        type: 'short_answer',
+        difficulty: 'basic',
+        question:
+          'ダムの上流で雲や雨が発生するのは、水蒸気を含んだ空気が上昇して冷やされ、飽和水蒸気量を超えて水滴ができ始める温度に達するためである。この温度を何というか。',
+        answer: '露点',
+        hint: '空気が冷えて水滴（露）ができ始める温度のことです。',
+        explanation:
+          '水蒸気を含む空気が冷やされて飽和水蒸気量に達し、水蒸気が水滴になり始める温度を露点といいます。太陽の熱で海の水が蒸発し、雲・雨となって山地に降る水の循環が水力発電のもとになっています。',
+        keyPoint: '露点：水蒸気が凝結して水滴になり始める温度（中2地学）。',
+      },
+      {
+        id: 'q-exam-hydro-2',
+        number: 2,
+        grade: '3',
+        field: 'physics',
+        unit: '仕事と力学的エネルギー',
+        type: 'calculation',
+        difficulty: 'advanced',
+        question:
+          '表の条件で、1秒間に落ちる水（質量 200 kg）が落差 50 m を落ちたときに失う位置エネルギーは何 J か。',
+        answer: '100000',
+        acceptedAnswers: ['100000 J', '100000J', '100 kJ', '10万'],
+        unitLabel: 'J',
+        hint: 'まず 200 kg にはたらく重力〔N〕を求め、高さ 50 m をかけます。',
+        explanation:
+          '200 kg ＝ 200000 g なので重力は 2000 N。位置エネルギー＝重力×高さ＝2000 N × 50 m ＝ 100000 J（100 kJ）となります。',
+        keyPoint: '位置エネルギー〔J〕＝ 重力〔N〕× 高さ〔m〕（中3物理）。',
+      },
+      {
+        id: 'q-exam-hydro-3',
+        number: 3,
+        grade: '2',
+        field: 'physics',
+        unit: '電力と熱量・静電気',
+        type: 'calculation',
+        difficulty: 'advanced',
+        question:
+          '落ちた水の位置エネルギーの 80 % が電気エネルギーに変換されるとき、この発電機が 1 秒間につくる電気エネルギー（＝発電電力）は何 W（＝J/s）か。',
+        answer: '80000',
+        acceptedAnswers: ['80000 W', '80000W', '80 kW', '8万'],
+        unitLabel: 'W',
+        hint: '直前の問題で求めた 1 秒あたりのエネルギーの 0.8 倍を計算します。',
+        explanation:
+          '1 秒あたりの電気エネルギーは 100000 J × 0.80 ＝ 80000 J。電力は 1 秒あたりのエネルギーなので 80000 W（80 kW）です。',
+        keyPoint: '電力〔W〕＝ 1秒あたりの電気エネルギー〔J/s〕（中2・3物理）。',
+      },
+      {
+        id: 'q-exam-hydro-4',
+        number: 4,
+        grade: '3',
+        field: 'chemistry',
+        unit: '化学変化と電池',
+        type: 'multiple_choice',
+        difficulty: 'standard',
+        question:
+          '水力発電の余った電気で水を電気分解して水素をつくり、その水素と酸素を反応させて発電する「燃料電池」は、どのエネルギーから電気エネルギーを取り出すか。最も適切なものを選べ。',
+        choices: [
+          'ア. 化学エネルギー',
+          'イ. 核エネルギー',
+          'ウ. 位置エネルギー',
+          'エ. 弾性エネルギー',
+        ],
+        answer: 'ア. 化学エネルギー',
+        hint: '物質どうしの化学変化によって取り出すエネルギーです。',
+        explanation:
+          '燃料電池は、水素と酸素が化合して水になる化学変化（化学エネルギー）を直接電気エネルギーに変換します。',
+        keyPoint: '電池や燃焼のもとになるのは化学エネルギー（中3化学・物理）。',
+      },
+    ],
+  },
+  {
+    id: 'sec-exam-volcano-acid',
+    number: 3,
+    grade: '3',
+    field: 'chemistry',
+    unit: '酸・アルカリと中和反応',
+    title: '火山活動・地震波と酸性雨の中和',
+    isCrossCurricular: true,
+    crossTags: ['地学', '化学', '中1〜3'],
+    leadText:
+      'ある火山が噴火した際、地震波が観測されるとともに、火山灰や二酸化硫黄（SO₂）をふくむ火山ガスが放出された。さらに、火山ガスが雲の中で水に溶けて酸性雨となり、近くの湖水が酸性化したときの性質と対策について調べた。',
+    tableData: {
+      caption: '噴火にともなう観測データ',
+      headers: ['観測地点', '震源からの距離〔km〕', 'P波到着〔秒後〕', 'S波到着〔秒後〕'],
+      rows: [
+        ['A', '42', '6', '12'],
+        ['B', '84', '12', '24'],
+        ['C', '105', '15', '30'],
+      ],
+    },
+    subQuestions: [
+      {
+        id: 'q-exam-volcano-1',
+        number: 1,
+        grade: '1',
+        field: 'earth',
+        unit: '地震の伝わり方',
+        type: 'calculation',
+        difficulty: 'standard',
+        question:
+          '表から、この地震における P 波の速さは何 km/s か。',
+        answer: '7',
+        acceptedAnswers: ['7 km/s', '7km/s'],
+        unitLabel: 'km/s',
+        hint: '速さ＝距離÷時間で求めます。観測地点A（42 km, 6 秒）を使ってみましょう。',
+        explanation:
+          'P波は 6 秒で 42 km 進んでいるため、42 ÷ 6 ＝ 7 km/s です。地点B（84÷12=7）、地点C（105÷15=7）でも同じになります。',
+        keyPoint: '速さ〔km/s〕＝ 進んだ距離〔km〕÷ かかった時間〔s〕（中1地学）。',
+      },
+      {
+        id: 'q-exam-volcano-2',
+        number: 2,
+        grade: '1',
+        field: 'chemistry',
+        unit: '身のまわりの物質と密度',
+        type: 'calculation',
+        difficulty: 'standard',
+        question:
+          '採取した火山岩のかけら（質量 54 g）を水を入れたメスシリンダーに入れると、水面が 40 cm³ から 60 cm³ に上昇した。この岩石の密度は何 g/cm³ か。',
+        answer: '2.7',
+        acceptedAnswers: ['2.7 g/cm³', '2.7g/cm³'],
+        unitLabel: 'g/cm³',
+        hint: '体積は水面が上がった分（60 − 40）です。密度＝質量÷体積。',
+        explanation:
+          '岩石の体積は 60 − 40 ＝ 20 cm³。密度は 54 g ÷ 20 cm³ ＝ 2.7 g/cm³ と求められます。',
+        keyPoint: '密度〔g/cm³〕＝ 質量〔g〕÷ 体積〔cm³〕（中1化学）。',
+      },
+      {
+        id: 'q-exam-volcano-3',
+        number: 3,
+        grade: '3',
+        field: 'chemistry',
+        unit: '酸・アルカリと中和反応',
+        type: 'short_answer',
+        difficulty: 'standard',
+        question:
+          '酸性雨が流れ込んで酸性化した湖水を中性に戻すために、アルカリ性の物質（炭酸カルシウムや水酸化カルシウムなど）をまくことがある。酸とアルカリが反応して互いの性質を打ち消し合う反応を何というか。',
+        answer: '中和',
+        acceptedAnswers: ['中和反応'],
+        hint: '酸の H⁺ とアルカリの OH⁻ が結びついて水ができる反応です。',
+        explanation:
+          '酸性の水溶液とアルカリ性の水溶液が反応し、水（H₂O）と塩（えん）ができて互いの性質を打ち消し合う反応を「中和」といいます。',
+        keyPoint: 'H⁺ ＋ OH⁻ → H₂O の中和反応で酸性・アルカリ性が打ち消される（中3化学）。',
+      },
+      {
+        id: 'q-exam-volcano-4',
+        number: 4,
+        grade: '3',
+        field: 'chemistry',
+        unit: '酸・アルカリと中和反応',
+        type: 'descriptive',
+        difficulty: 'advanced',
+        question:
+          '酸性化した湖水にアルカリ性の物質を加えて中和するとき、湖水の中で増えている酸性を示すイオンと、それを打ち消すイオンの名前をそれぞれ挙げ、どのような変化が起こるかを説明せよ。',
+        answer:
+          '酸性を示す水素イオンとアルカリ性を示す水酸化物イオンが結びついて水になり、酸性・アルカリ性の性質が打ち消される。',
+        hint: '「水素イオン」「水酸化物イオン」「水」の3語を入れてまとめましょう。',
+        explanation:
+          '酸性のもとである水素イオン（H⁺）と、アルカリ性のもとである水酸化物イオン（OH⁻）が反応して中性の水（H₂O）になるため、pH が 7（中性）に近づきます。',
+        keyPoint: 'イオンのレベルで中和反応を説明できることが高校入試で頻出。',
+        rubricPoints: ['水素イオン（H⁺）に触れている', '水酸化物イオン（OH⁻）に触れている', '結びついて水（H₂O）ができることに触れている'],
+      },
+    ],
+  },
 ];
 
 // 追加の単問バンク（1問ずつモード・差し替え・追加用）
@@ -1620,5 +1910,13 @@ export const EXTRA_QUESTIONS: ScienceQuestion[] = [
 
 export function getAllBankQuestions(): ScienceQuestion[] {
   const fromSections = SECTION_BANK.flatMap((s) => s.subQuestions);
-  return [...fromSections, ...EXTRA_QUESTIONS];
+  return [
+    ...fromSections,
+    ...EXTRA_QUESTIONS,
+    ...EXPANDED_EXTRA_QUESTIONS,
+    ...PHYSICS_BANK,
+    ...CHEMISTRY_BANK,
+    ...BIOLOGY_BANK,
+    ...EARTH_BANK,
+  ];
 }

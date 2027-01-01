@@ -4,7 +4,7 @@ import { AnswerSheet } from './components/AnswerSheet';
 import { BuilderModal } from './components/BuilderModal';
 import { EmptyStage } from './components/EmptyStage';
 import { PrintableWorksheet } from './components/PrintableWorksheet';
-import { PrintToolbar } from './components/PrintToolbar';
+import { PrintToolbar, type BalanceSuggestion } from './components/PrintToolbar';
 import { SavedLibraryView } from './components/SavedLibraryView';
 import {
   EXAM_PURPOSE_OPTIONS,
@@ -25,26 +25,29 @@ import type {
   ScienceQuestion,
   ScienceSection,
   SheetTab,
-  SwapAction,
   Worksheet,
 } from './types';
 import {
+  buildSwappedQuestion,
+  buildSwappedSection,
+  expandWorksheetToCount,
   exportWorksheetsJsonFile,
   generateLocalWorksheet,
   parseImportedWorksheetsJson,
   pickLocalAdditionalQuestion,
-  regenerateLocalSection,
-  swapLocalQuestion,
 } from './utils/localGenerator';
 import { exportWorksheetPdf } from './utils/pdfExport';
 import {
   distribute100PointsToWorksheet,
   getQuestionCount,
+  getRecommendedCleanCount,
   isGroupedWorksheet,
+  isUniformPointCount,
   loadPrintSettings,
   loadSavedWorksheets,
   savePrintSettings,
   saveWorksheets,
+  summarizePointTarget,
 } from './utils/storage';
 
 export default function App() {
@@ -69,6 +72,8 @@ export default function App() {
   ]);
   const [orderPreset, setOrderPreset] = useState<string>('');
   const [customFocus, setCustomFocus] = useState('');
+  const [includeDiagrams, setIncludeDiagrams] = useState<boolean>(true);
+  const [autoBalance, setAutoBalance] = useState<boolean>(true);
 
   // Generation / editing / PDF state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -81,6 +86,7 @@ export default function App() {
 
   // Active worksheet & print preview state
   const [activeWorksheet, setActiveWorksheet] = useState<Worksheet | null>(null);
+  const [sheetHeightPx, setSheetHeightPx] = useState<number | null>(null);
   const [sheetTab, setSheetTab] = useState<SheetTab>('worksheet');
   const [printScope, setPrintScope] = useState<PrintScope>('all');
   const [printSettings, setPrintSettings] = useState<PrintSettings>(() =>
@@ -107,6 +113,46 @@ export default function App() {
     const timer = window.setTimeout(() => setActionNotice(null), 3800);
     return () => window.clearTimeout(timer);
   }, [actionNotice]);
+
+  useEffect(() => {
+    if (!activeWorksheet || navTab !== 'create' || isGenerating) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      const el = pdfWorksheetRef.current;
+      if (el) {
+        const inner = el.firstElementChild as HTMLElement | null;
+        setSheetHeightPx((inner ?? el).scrollHeight);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeWorksheet, printSettings, navTab, isGenerating]);
+
+  const balanceSuggestion = useMemo<BalanceSuggestion | null>(() => {
+    if (!activeWorksheet) return null;
+    const qCount = getQuestionCount(activeWorksheet);
+    const hasExcessWhitespace = sheetHeightPx !== null && sheetHeightPx < 640;
+    const isAwkward = !isUniformPointCount(qCount);
+    if (!isAwkward && !hasExcessWhitespace) return null;
+
+    const targetCount = getRecommendedCleanCount(qCount, hasExcessWhitespace);
+    if (!targetCount || targetCount <= qCount) return null;
+
+    const reason =
+      hasExcessWhitespace && isAwkward
+        ? '余白が多く、配点も割り切りにくい構成です'
+        : hasExcessWhitespace
+          ? '1ページの余白がやや多めです'
+          : '100点で均等配分しにくい問題数です';
+
+    return {
+      currentCount: qCount,
+      targetCount,
+      addCount: targetCount - qCount,
+      reason,
+      pointSummary: summarizePointTarget(targetCount),
+    };
+  }, [activeWorksheet, sheetHeightPx]);
 
   const isCurrentSaved = useMemo(() => {
     if (!activeWorksheet) return false;
@@ -140,6 +186,11 @@ export default function App() {
     if (preset) {
       setDifficulty(preset.defaultDifficulty);
     }
+    if (nextPurpose === 'entrance_exam') {
+      setGrade('all');
+      setField('all');
+      setSelectedUnits([]);
+    }
   }
 
   function handleToggleUnit(unitName: string) {
@@ -172,6 +223,8 @@ export default function App() {
     questionTypes: QuestionType[];
     orderPreset: string;
     customFocus: string;
+    includeDiagrams: boolean;
+    autoBalance: boolean;
   }) {
     setIsGenerating(true);
     setGenerateError(null);
@@ -205,18 +258,22 @@ export default function App() {
 
       const nextWorksheet = distribute100PointsToWorksheet(draftWorksheet);
       const qCount = getQuestionCount(nextWorksheet);
+      const adjustNote = data.adjustedFromCount
+        ? `（配点・余白調整のため${data.adjustedFromCount}問→${qCount}問に自動調整しました）`
+        : '';
       const fallbackNote = data.usedFallbackScope
         ? '（該当範囲の収録数を超えたため、関連単元の問題も含めています）'
         : '';
 
       setActiveWorksheet(nextWorksheet);
+      setPrintSettings((prev) => ({ ...prev, showDiagrams: params.includeDiagrams }));
       setSheetTab('worksheet');
       setNavTab('create');
       setIsBuilderOpen(false);
       setActionNotice(
         isGroupedWorksheet(nextWorksheet)
-          ? `大問${nextWorksheet.sections!.length}題（計${qCount}問）のプリントを作成しました。各問題だけを編集・差し替えできます。${fallbackNote}`
-          : `全${qCount}問のプリントを作成しました。各問題だけを編集・差し替えできます。${fallbackNote}`
+          ? `大問${nextWorksheet.sections!.length}題（計${qCount}問）のプリントを作成しました。各問題だけを編集・差し替えできます。${adjustNote}${fallbackNote}`
+          : `全${qCount}問のプリントを作成しました。各問題だけを編集・差し替えできます。${adjustNote}${fallbackNote}`
       );
     } catch (err) {
       setGenerateError(
@@ -242,6 +299,8 @@ export default function App() {
       questionTypes,
       orderPreset,
       customFocus,
+      includeDiagrams,
+      autoBalance,
     });
   }
 
@@ -278,6 +337,8 @@ export default function App() {
       questionTypes: preset.questionTypes,
       orderPreset: '',
       customFocus: preset.customFocus,
+      includeDiagrams: true,
+      autoBalance,
     });
   }
 
@@ -297,6 +358,20 @@ export default function App() {
     setActiveWorksheet(ws);
     setSheetTab(tab);
     setNavTab('create');
+  }
+
+  function handleRenameSavedWorksheet(id: string, nextTitle: string) {
+    const trimmed = nextTitle.trim();
+    if (!trimmed) return;
+    const next = savedWorksheets.map((ws) =>
+      ws.id === id ? { ...ws, title: trimmed } : ws
+    );
+    setSavedWorksheets(next);
+    saveWorksheets(next);
+    if (activeWorksheet?.id === id) {
+      setActiveWorksheet({ ...activeWorksheet, title: trimmed });
+    }
+    setActionNotice(`プリントの名前を「${trimmed}」に変更しました。`);
   }
 
   function handleDeleteSavedWorksheet(id: string) {
@@ -434,14 +509,14 @@ export default function App() {
 
   function handleUpdateSection(
     sectionId: string,
-    patch: Partial<Pick<ScienceSection, 'title' | 'leadText'>>
+    patch: Partial<Pick<ScienceSection, 'title' | 'leadText' | 'diagram'>>
   ) {
     if (!activeWorksheet?.sections) return;
     const sections = activeWorksheet.sections.map((sec) =>
       sec.id === sectionId ? { ...sec, ...patch } : sec
     );
     syncActiveWorksheet({ ...activeWorksheet, sections });
-    setActionNotice('大問のリード文を更新しました。');
+    setActionNotice('大問のリード文・図を更新しました。');
   }
 
   function handleMoveSection(sectionId: string, direction: 'up' | 'down') {
@@ -474,34 +549,34 @@ export default function App() {
     setActionNotice('全問を合計100点に均等配分しました。');
   }
 
+  function handleAdjustQuestionCount(targetCount: number) {
+    if (!activeWorksheet) return;
+    const beforeCount = getQuestionCount(activeWorksheet);
+    const expanded = expandWorksheetToCount(
+      activeWorksheet,
+      targetCount,
+      printSettings.showDiagrams
+    );
+    const afterCount = getQuestionCount(expanded);
+    syncActiveWorksheet(expanded);
+    setActionNotice(
+      `問題数を${beforeCount}問 → ${afterCount}問に増やし、合計100点に配分し直しました（${summarizePointTarget(afterCount)}）。`
+    );
+  }
+
   function handleSwapQuestion(
     question: ScienceQuestion,
-    action: SwapAction,
-    customInstruction: string,
+    selectedCandidate: ScienceQuestion,
     sectionContext?: ScienceSection
   ) {
     if (!activeWorksheet) return;
     setReplacingId(question.id);
     try {
-      const existingTexts = new Set<string>();
-      if (activeWorksheet.sections && activeWorksheet.sections.length > 0) {
-        for (const sec of activeWorksheet.sections) {
-          for (const sq of sec.subQuestions) existingTexts.add(sq.question);
-        }
-      } else {
-        for (const q of activeWorksheet.questions) existingTexts.add(q.question);
-      }
-
-      const replacement = swapLocalQuestion(
-        question,
-        action,
-        customInstruction,
-        existingTexts,
-        sectionContext
+      const replacement = buildSwappedQuestion(
+        selectedCandidate,
+        question.number,
+        question.points
       );
-      if (!replacement) {
-        throw new Error('差し替え候補の問題が見つかりませんでした。');
-      }
 
       if (sectionContext && activeWorksheet.sections) {
         const sections = activeWorksheet.sections.map((sec) =>
@@ -509,25 +584,21 @@ export default function App() {
             ? {
                 ...sec,
                 subQuestions: sec.subQuestions.map((q) =>
-                  q.id === question.id
-                    ? { ...replacement, number: q.number, points: q.points }
-                    : q
+                  q.id === question.id ? replacement : q
                 ),
               }
             : sec
         );
         syncActiveWorksheet({ ...activeWorksheet, sections });
-        setActionNotice(`大問${sectionContext.number} の (${question.number}) を差し替えました。`);
+        setActionNotice(`大問${sectionContext.number} の (${question.number}) を入れ替えました。`);
         return;
       }
 
       const updatedQuestions = activeWorksheet.questions.map((q) =>
-        q.id === question.id
-          ? { ...replacement, number: q.number, points: q.points }
-          : q
+        q.id === question.id ? replacement : q
       );
       syncActiveWorksheet({ ...activeWorksheet, questions: updatedQuestions });
-      setActionNotice(`第${question.number}問だけを差し替えました。`);
+      setActionNotice(`第${question.number}問を入れ替えました。`);
     } catch (err) {
       setActionNotice(
         err instanceof Error ? err.message : '問題の変更中にエラーが発生しました。'
@@ -537,38 +608,28 @@ export default function App() {
     }
   }
 
-  function handleRegenerateSection(section: ScienceSection) {
+  function handleRegenerateSection(
+    section: ScienceSection,
+    selectedTemplate: ScienceSection
+  ) {
     if (!activeWorksheet?.sections) return;
     setReplacingSectionId(section.id);
     try {
-      const usedTitles = new Set(activeWorksheet.sections.map((s) => s.title));
-      const nextSec = regenerateLocalSection(
+      const nextSec = buildSwappedSection(
+        selectedTemplate,
         section,
-        usedTitles,
         activeWorksheet.questionTypes,
-        activeWorksheet.difficulty
+        activeWorksheet.difficulty,
+        printSettings.showDiagrams
       );
-      if (!nextSec) {
-        throw new Error('差し替え候補の大問が見つかりませんでした。');
-      }
       const sections = activeWorksheet.sections.map((sec) =>
-        sec.id === section.id
-          ? {
-              ...nextSec,
-              number: sec.number,
-              subQuestions: nextSec.subQuestions.map((sq, idx) => ({
-                ...sq,
-                number: idx + 1,
-                points: sec.subQuestions[idx]?.points ?? 10,
-              })),
-            }
-          : sec
+        sec.id === section.id ? nextSec : sec
       );
       syncActiveWorksheet({ ...activeWorksheet, sections });
-      setActionNotice(`大問${section.number}を新しいテーマに差し替えました。`);
+      setActionNotice(`大問${section.number}を「${selectedTemplate.title}」に入れ替えました。`);
     } catch (err) {
       setActionNotice(
-        err instanceof Error ? err.message : '大問の差し替え中にエラーが発生しました。'
+        err instanceof Error ? err.message : '大問の入れ替え中にエラーが発生しました。'
       );
     } finally {
       setReplacingSectionId(null);
@@ -691,7 +752,7 @@ export default function App() {
     if (!activeWorksheet) return;
     setIsExportingPdf(true);
     try {
-      const fileName = await exportWorksheetPdf({
+      const result = await exportWorksheetPdf({
         worksheetTitle: activeWorksheet.title,
         scope: printScope,
         twoColumns: printSettings.columns === 2,
@@ -700,7 +761,11 @@ export default function App() {
         modelAnswersEl: pdfModelAnswersRef.current,
         explanationsEl: pdfExplanationsRef.current,
       });
-      setActionNotice(`PDFファイルを出力しました（${fileName}）`);
+      setActionNotice(
+        result.fileCount > 1
+          ? `${result.fileCount}種類のPDFをフォルダにまとめてダウンロードしました（${result.fileName}）`
+          : `PDFファイルを出力しました（${result.fileName}）`
+      );
     } catch (err) {
       console.error('PDF export failed:', err);
       setActionNotice(
@@ -826,6 +891,8 @@ export default function App() {
                   }}
                   onUpdateMeta={handleUpdateMeta}
                   onAutoDistributePoints={handleAutoDistributePoints}
+                  balanceSuggestion={balanceSuggestion}
+                  onAdjustQuestionCount={handleAdjustQuestionCount}
                 />
 
                 {/* Screen editable A4 sheet preview */}
@@ -841,15 +908,17 @@ export default function App() {
                       isAddingSimilar={isAddingSimilar}
                       onUpdateQuestion={handleUpdateQuestion}
                       onMoveQuestion={handleMoveQuestion}
-                      onSwapQuestion={(q, action, custom, sec) =>
-                        void handleSwapQuestion(q, action, custom, sec)
+                      onSwapQuestion={(q, selectedCandidate, sec) =>
+                        handleSwapQuestion(q, selectedCandidate, sec)
                       }
                       onDeleteQuestion={handleDeleteQuestion}
                       onAddSimilarQuestion={(sid) => void handleAddSimilarQuestion(sid)}
                       onAddBlankQuestion={handleAddBlankQuestion}
                       onUpdateSection={handleUpdateSection}
                       onMoveSection={handleMoveSection}
-                      onRegenerateSection={(sec) => void handleRegenerateSection(sec)}
+                      onRegenerateSection={(sec, selectedTemplate) =>
+                        handleRegenerateSection(sec, selectedTemplate)
+                      }
                       onDeleteSection={handleDeleteSection}
                     />
                   )}
@@ -979,6 +1048,7 @@ export default function App() {
           <SavedLibraryView
             worksheets={savedWorksheets}
             onOpenWorksheet={handleOpenSavedWorksheet}
+            onRenameWorksheet={handleRenameSavedWorksheet}
             onDeleteWorksheet={handleDeleteSavedWorksheet}
             onExportJson={handleExportSavedJson}
             onImportJson={(file) => void handleImportSavedJson(file)}
@@ -1020,6 +1090,10 @@ export default function App() {
         onOrderPresetChange={setOrderPreset}
         customFocus={customFocus}
         onCustomFocusChange={setCustomFocus}
+        includeDiagrams={includeDiagrams}
+        onIncludeDiagramsChange={setIncludeDiagrams}
+        autoBalance={autoBalance}
+        onAutoBalanceChange={setAutoBalance}
         isGenerating={isGenerating}
         onGenerate={handleGenerateClick}
         error={generateError}

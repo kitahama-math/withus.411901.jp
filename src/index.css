@@ -58,7 +58,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm 12mm 14mm 12mm;
+    margin: 12mm 12mm 16mm 12mm;
   }
 
   html,
@@ -95,9 +95,22 @@
     column-rule: 0.6pt solid #94a3b8 !important;
   }
 
-  .worksheet-item {
+  .worksheet-item,
+  .pdf-section-lead,
+  .pdf-sub-item,
+  .pdf-answer-row,
+  .pdf-answer-header,
+  figure,
+  table,
+  tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  .pdf-section-lead,
+  .pdf-answer-header {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 
   .print-page-break {

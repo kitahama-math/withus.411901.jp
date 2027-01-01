@@ -16,7 +16,7 @@ export function DataTable({ data, printMode = false }: DataTableProps) {
         <p className="mb-1.5 text-xs font-medium text-[#475569]">{data.caption}</p>
       )}
       <table
-        className={`w-full border-collapse text-left tabular-nums ${
+        className={`w-full border-collapse text-center tabular-nums ${
           printMode ? 'text-[9.5pt] border border-[#334155]' : 'text-sm border border-[#CBD5E1]'
         }`}
       >

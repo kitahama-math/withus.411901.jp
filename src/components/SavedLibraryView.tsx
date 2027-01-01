@@ -1,4 +1,4 @@
-import { Download, FileText, Printer, Trash2, Upload } from 'lucide-react';
+import { Check, Download, FileText, Pencil, Printer, Trash2, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   FIELD_OPTIONS,
@@ -13,6 +13,7 @@ import { getQuestionCount, isGroupedWorksheet } from '../utils/storage';
 interface SavedLibraryViewProps {
   worksheets: Worksheet[];
   onOpenWorksheet: (worksheet: Worksheet, tab: SheetTab) => void;
+  onRenameWorksheet: (id: string, nextTitle: string) => void;
   onDeleteWorksheet: (id: string) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
@@ -22,13 +23,30 @@ interface SavedLibraryViewProps {
 export function SavedLibraryView({
   worksheets,
   onOpenWorksheet,
+  onRenameWorksheet,
   onDeleteWorksheet,
   onExportJson,
   onImportJson,
   onGoCreate,
 }: SavedLibraryViewProps) {
   const [filterField, setFilterField] = useState<ScienceField>('all');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function startRename(ws: Worksheet) {
+    setEditingId(ws.id);
+    setDraftTitle(ws.title);
+  }
+
+  function commitRename(id: string) {
+    const trimmed = draftTitle.trim();
+    if (trimmed) {
+      onRenameWorksheet(id, trimmed);
+    }
+    setEditingId(null);
+    setDraftTitle('');
+  }
 
   const filtered = worksheets.filter(
     (ws) => filterField === 'all' || ws.field === filterField
@@ -134,10 +152,65 @@ export function SavedLibraryView({
                 key={ws.id}
                 className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
-                <div className="min-w-0">
-                  <h2 className="text-base font-bold text-[#0F172A] truncate">
-                    {ws.title}
-                  </h2>
+                <div className="min-w-0 flex-1">
+                  {editingId === ws.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitRename(ws.id);
+                      }}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={draftTitle}
+                        autoFocus
+                        onChange={(e) => setDraftTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setEditingId(null);
+                            setDraftTitle('');
+                          }
+                        }}
+                        aria-label="プリントの名前"
+                        className="flex-1 min-w-[180px] rounded-md border border-[#0F766E] bg-white px-2.5 py-1 text-sm font-bold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!draftTitle.trim()}
+                        className="px-2.5 py-1 rounded-md bg-[#0F766E] hover:bg-[#0D9488] disabled:bg-[#94A3B8] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>保存</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(null);
+                          setDraftTitle('');
+                        }}
+                        className="px-2 py-1 rounded-md border border-[#CBD5E1] bg-white text-[#475569] hover:text-[#0F172A] text-xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>取消</span>
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h2 className="text-base font-bold text-[#0F172A] truncate">
+                        {ws.title}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => startRename(ws)}
+                        className="p-1 rounded text-[#64748B] hover:text-[#0F766E] hover:bg-[#F0FDFA] transition-colors shrink-0 cursor-pointer"
+                        aria-label={`${ws.title}の名前を編集`}
+                        title="名前を編集"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <p className="mt-1 text-xs text-[#64748B] tabular-nums">
                     {ws.purpose ? `${formatPurposeLabel(ws.purpose)} · ` : ''}
                     {formatGradeLabel(ws.grade)} · {formatFieldLabel(ws.field)} ·{' '}

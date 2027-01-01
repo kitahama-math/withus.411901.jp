@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   FIELD_META,
   formatDifficultyLabel,
@@ -15,16 +15,19 @@ import {
   formatPurposeLabel,
 } from '../data/curriculum';
 import type {
+  DiagramData,
   PrintSettings,
   ScienceQuestion,
   ScienceSection,
-  SwapAction,
   Worksheet,
 } from '../types';
 import { getQuestionCount, getTotalPoints, isGroupedWorksheet } from '../utils/storage';
 import { DataTable } from './DataTable';
+import { DiagramEditorControl } from './DiagramEditorControl';
 import { QuestionInlineEditor } from './QuestionInlineEditor';
 import { QuestionSwapMenu } from './QuestionSwapMenu';
+import { ScienceDiagram } from './ScienceDiagram';
+import { SectionSwapMenu } from './SectionSwapMenu';
 
 interface PrintableWorksheetProps {
   worksheet: Worksheet;
@@ -40,16 +43,21 @@ interface PrintableWorksheetProps {
   onMoveQuestion?: (id: string, direction: 'up' | 'down', sectionId?: string) => void;
   onSwapQuestion?: (
     question: ScienceQuestion,
-    action: SwapAction,
-    customInstruction: string,
+    selectedCandidate: ScienceQuestion,
     sectionContext?: ScienceSection
   ) => void;
   onDeleteQuestion?: (id: string, sectionId?: string) => void;
   onAddSimilarQuestion?: (sectionId?: string) => void;
   onAddBlankQuestion?: (sectionId?: string) => void;
-  onUpdateSection?: (sectionId: string, patch: Partial<Pick<ScienceSection, 'title' | 'leadText'>>) => void;
+  onUpdateSection?: (
+    sectionId: string,
+    patch: Partial<Pick<ScienceSection, 'title' | 'leadText' | 'diagram'>>
+  ) => void;
   onMoveSection?: (sectionId: string, direction: 'up' | 'down') => void;
-  onRegenerateSection?: (section: ScienceSection) => void;
+  onRegenerateSection?: (
+    targetSection: ScienceSection,
+    selectedTemplate: ScienceSection
+  ) => void;
   onDeleteSection?: (sectionId: string) => void;
 }
 
@@ -64,6 +72,8 @@ const DENSITY_PAD_CLASS = {
   normal: 'py-5',
   spacious: 'py-7',
 } as const;
+
+const BRAND_LOGO_PATH = '/assets/aistudio/semi_symbol_tonchu_059dba29.png';
 
 export function PrintableWorksheet({
   worksheet,
@@ -88,11 +98,32 @@ export function PrintableWorksheet({
 }: PrintableWorksheetProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [swappingId, setSwappingId] = useState<string | null>(null);
+  const [swappingSectionId, setSwappingSectionId] = useState<string | null>(null);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
-  const [sectionDraft, setSectionDraft] = useState<{ title: string; leadText: string }>({
+  const [sectionDraft, setSectionDraft] = useState<{
+    title: string;
+    leadText: string;
+    diagram?: DiagramData;
+  }>({
     title: '',
     leadText: '',
   });
+
+  const existingQuestionTexts = useMemo(() => {
+    const texts = new Set<string>();
+    if (worksheet.sections && worksheet.sections.length > 0) {
+      for (const sec of worksheet.sections) {
+        for (const sq of sec.subQuestions) texts.add(sq.question);
+      }
+    } else {
+      for (const q of worksheet.questions) texts.add(q.question);
+    }
+    return texts;
+  }, [worksheet.questions, worksheet.sections]);
+
+  const usedSectionTitles = useMemo(() => {
+    return new Set((worksheet.sections ?? []).map((s) => s.title));
+  }, [worksheet.sections]);
 
   const grouped = isGroupedWorksheet(worksheet);
   const totalPoints = getTotalPoints(worksheet);
@@ -147,7 +178,7 @@ export function PrintableWorksheet({
         {editable && (
           <div className="no-print mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
             <span className="font-medium">
-              {parentSection ? `小問 (${q.number})` : `中${q.grade} · ${FIELD_META[q.field].label} · ${q.unit}`}
+              {parentSection ? `小問 (${q.number})` : `第${q.number}問`}
               {settings.showPoints && typeof q.points === 'number' ? ` · ${q.points}点` : ''}
             </span>
             <div className="flex items-center gap-2.5">
@@ -168,6 +199,7 @@ export function PrintableWorksheet({
                   disabled={isBusy}
                   onClick={() => {
                     setEditingId(null);
+                    setSwappingSectionId(null);
                     setSwappingId((prev) => (prev === q.id ? null : q.id));
                   }}
                   className={`inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-40 ${
@@ -175,7 +207,7 @@ export function PrintableWorksheet({
                   }`}
                 >
                   <RefreshCw className={`w-3 h-3 ${isBusy ? 'animate-spin' : ''}`} />
-                  <span>類題変更</span>
+                  <span>入れ替え</span>
                 </button>
               )}
               {onMoveQuestion &&
@@ -224,9 +256,11 @@ export function PrintableWorksheet({
         {isSwapping && onSwapQuestion && (
           <QuestionSwapMenu
             label={displayLabel}
-            isBusy={isBusy}
-            onExecute={(action, customInstruction) => {
-              onSwapQuestion(q, action, customInstruction, parentSection);
+            question={q}
+            sectionContext={parentSection}
+            existingTexts={existingQuestionTexts}
+            onSelect={(candidate) => {
+              onSwapQuestion(q, candidate, parentSection);
               setSwappingId(null);
             }}
             onClose={() => setSwappingId(null)}
@@ -238,24 +272,23 @@ export function PrintableWorksheet({
             {marker}
           </span>
           <div className="flex-1 min-w-0">
-            <div className="flex items-baseline justify-between gap-2 mb-0.5">
-              {settings.showUnitMeta && !parentSection && (
-                <p className={`${editable ? 'hidden print:block' : ''} text-[10px] text-[#475569]`}>
-                  中{q.grade} · {FIELD_META[q.field].label} · {q.unit}
-                </p>
-              )}
-              {settings.showPoints && typeof q.points === 'number' && (
+            {settings.showPoints && typeof q.points === 'number' && (
+              <div className="flex items-baseline justify-end gap-2 mb-0.5">
                 <span
                   className={`${editable ? 'hidden print:inline' : ''} ml-auto text-[10.5px] text-[#334155] tabular-nums shrink-0`}
                 >
                   （{q.points}点）
                 </span>
-              )}
-            </div>
+              </div>
+            )}
 
             <p className={`${fontClass} text-[#0F172A] whitespace-pre-wrap`}>
               {q.question}
             </p>
+
+            {settings.showDiagrams && q.diagram && (
+              <ScienceDiagram diagram={q.diagram} />
+            )}
 
             {q.tableData && <DataTable data={q.tableData} printMode />}
 
@@ -313,19 +346,26 @@ export function PrintableWorksheet({
               </p>
             </div>
 
-            {settings.headerStyle === 'test' && (
-              <div className="flex items-stretch border border-[#0F172A] shrink-0">
-                <div className="px-3.5 py-1.5 border-r border-[#0F172A] flex items-center text-xs font-bold text-[#0F172A]">
-                  得点
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <img
+                src={BRAND_LOGO_PATH}
+                alt="第一ゼミナール"
+                className="h-12 sm:h-14 w-auto object-contain block"
+              />
+              {settings.headerStyle === 'test' && (
+                <div className="flex items-stretch border border-[#0F172A]">
+                  <div className="px-3.5 py-1.5 border-r border-[#0F172A] flex items-center text-xs font-bold text-[#0F172A]">
+                    得点
+                  </div>
+                  <div className="px-5 py-1.5 flex items-baseline gap-1 font-mono tabular-nums text-sm text-[#0F172A]">
+                    <span className="inline-block w-10 text-right border-b border-dotted border-[#64748B]">
+                      &nbsp;
+                    </span>
+                    <span>/ {settings.showPoints && totalPoints > 0 ? totalPoints : '100'}</span>
+                  </div>
                 </div>
-                <div className="px-5 py-1.5 flex items-baseline gap-1 font-mono tabular-nums text-sm text-[#0F172A]">
-                  <span className="inline-block w-10 text-right border-b border-dotted border-[#64748B]">
-                    &nbsp;
-                  </span>
-                  <span>/ {settings.showPoints && totalPoints > 0 ? totalPoints : '100'}</span>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-end justify-end gap-x-4 gap-y-2 text-xs text-[#0F172A]">
@@ -371,7 +411,7 @@ export function PrintableWorksheet({
               return (
                 <li
                   key={sec.id}
-                  className={`worksheet-item ${useTwoCol ? 'pb-5 mb-4 border-b border-[#CBD5E1]/70' : 'pt-6 first:pt-2'} ${
+                  className={`${useTwoCol ? 'pb-5 mb-4 border-b border-[#CBD5E1]/70' : 'pt-6 first:pt-2'} ${
                     secBusy ? 'opacity-50' : ''
                   }`}
                 >
@@ -379,14 +419,18 @@ export function PrintableWorksheet({
                   {editable && (
                     <div className="no-print mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569] pb-1.5 border-b border-[#F1F5F9]">
                       <span className="font-bold text-[#0F172A]">
-                        大問{sec.number} · 中{sec.grade} · {FIELD_META[sec.field].label} · {sec.unit}
+                        大問{sec.number}
                       </span>
                       <div className="flex items-center gap-2.5">
                         <button
                           type="button"
                           onClick={() => {
                             setEditingSectionId(sec.id);
-                            setSectionDraft({ title: sec.title, leadText: sec.leadText });
+                            setSectionDraft({
+                              title: sec.title,
+                              leadText: sec.leadText,
+                              diagram: sec.diagram ? { ...sec.diagram } : undefined,
+                            });
                           }}
                           className="inline-flex items-center gap-1 hover:text-[#0F766E] cursor-pointer whitespace-nowrap"
                         >
@@ -397,11 +441,19 @@ export function PrintableWorksheet({
                           <button
                             type="button"
                             disabled={secBusy}
-                            onClick={() => onRegenerateSection(sec)}
-                            className="inline-flex items-center gap-1 hover:text-[#0F766E] cursor-pointer whitespace-nowrap disabled:opacity-40"
+                            onClick={() => {
+                              setSwappingId(null);
+                              setEditingSectionId(null);
+                              setSwappingSectionId((prev) => (prev === sec.id ? null : sec.id));
+                            }}
+                            className={`inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-40 ${
+                              swappingSectionId === sec.id
+                                ? 'text-[#0F766E] font-bold'
+                                : 'hover:text-[#0F766E]'
+                            }`}
                           >
                             <RefreshCw className={`w-3 h-3 ${secBusy ? 'animate-spin' : ''}`} />
-                            <span>大問まるごと差替</span>
+                            <span>大問を入替</span>
                           </button>
                         )}
                         {onMoveSection && (
@@ -440,6 +492,18 @@ export function PrintableWorksheet({
                     </div>
                   )}
 
+                  {editable && swappingSectionId === sec.id && onRegenerateSection && (
+                    <SectionSwapMenu
+                      section={sec}
+                      usedTitles={usedSectionTitles}
+                      onSelect={(template) => {
+                        onRegenerateSection(sec, template);
+                        setSwappingSectionId(null);
+                      }}
+                      onClose={() => setSwappingSectionId(null)}
+                    />
+                  )}
+
                   {isEditingSec && onUpdateSection ? (
                     <div className="no-print mb-4 bg-[#F8FAFC] border border-[#0F766E]/40 rounded-lg p-3.5 space-y-2.5 text-xs">
                       <label className="block">
@@ -464,6 +528,13 @@ export function PrintableWorksheet({
                           className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 leading-relaxed"
                         />
                       </label>
+                      <DiagramEditorControl
+                        value={sectionDraft.diagram}
+                        onChange={(nextDiagram) =>
+                          setSectionDraft((p) => ({ ...p, diagram: nextDiagram }))
+                        }
+                        title="大問の共通図（実験装置・グラフ・画像）"
+                      />
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
@@ -485,28 +556,29 @@ export function PrintableWorksheet({
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-start gap-2.5">
+                    <div className="pdf-section-lead flex items-start gap-2.5">
                       <span className="font-mono font-bold text-base text-[#0F172A] border border-[#0F172A] w-7 h-7 flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                         {sec.number}
                       </span>
                       <div className="flex-1 min-w-0">
-                        {settings.showUnitMeta && (
-                          <p className={`${editable ? 'hidden print:block' : ''} text-[10px] text-[#475569] mb-0.5`}>
-                            中{sec.grade} · {FIELD_META[sec.field].label} · {sec.unit}
-                          </p>
-                        )}
                         <p className={`${fontClass} text-[#0F172A] font-medium whitespace-pre-wrap`}>
                           {sec.leadText}
                         </p>
+                        {settings.showDiagrams && sec.diagram && (
+                          <ScienceDiagram diagram={sec.diagram} />
+                        )}
                         {sec.tableData && <DataTable data={sec.tableData} printMode />}
                       </div>
                     </div>
                   )}
 
                   {/* Sub-questions (1), (2), (3)... */}
-                  <div className={`mt-4 pl-2 sm:pl-9 divide-y divide-[#E2E8F0]`}>
+                  <div className="pdf-sub-list mt-4 pl-2 sm:pl-9 divide-y divide-[#E2E8F0]">
                     {sec.subQuestions.map((q, qi) => (
-                      <div key={q.id} className={`${padClass} first:pt-2 last:pb-1`}>
+                      <div
+                        key={q.id}
+                        className={`pdf-sub-item worksheet-item ${padClass} first:pt-2 last:pb-1`}
+                      >
                         {renderQuestionBody(
                           q,
                           `(${q.number})`,
@@ -567,11 +639,6 @@ export function PrintableWorksheet({
           </ol>
         )}
 
-        <footer className="mt-6 pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[9.5px] text-[#475569]">
-          <span>{worksheet.title}</span>
-          <span>問題用紙</span>
-        </footer>
-
         {editable && !grouped && (onAddSimilarQuestion || onAddBlankQuestion) && (
           <div className="no-print mt-5 pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center gap-3">
             {onAddSimilarQuestion && (
@@ -606,13 +673,15 @@ export function PrintableWorksheet({
     ? worksheet.sections!.flatMap((sec) =>
         sec.subQuestions.map((q) => ({
           marker: `${sec.number} (${q.number})`,
-          unitLabelText: `${FIELD_META[q.field].label} · ${q.unit}`,
+          unitLabelText: sec.isCrossCurricular
+            ? `中${q.grade} · ${FIELD_META[q.field].label} · ${q.unit}（横断）`
+            : `中${q.grade} · ${FIELD_META[q.field].label} · ${q.unit}`,
           q,
         }))
       )
     : worksheet.questions.map((q) => ({
         marker: `[${q.number}]`,
-        unitLabelText: `${FIELD_META[q.field].label} · ${q.unit}`,
+        unitLabelText: `中${q.grade} · ${FIELD_META[q.field].label} · ${q.unit}`,
         q,
       }));
 
@@ -623,10 +692,19 @@ export function PrintableWorksheet({
       } ${pageBreakBefore ? 'print-page-break' : ''}`}
     >
       <header className="pb-3.5 border-b-2 border-[#0F172A] print-monochrome-border">
-        <p className="text-[11px] text-[#475569]">{subtitle} · 解答・解説</p>
-        <h2 className="mt-1 font-display text-xl font-bold text-[#0F172A] tracking-tight">
-          {worksheet.title}（解答・解説）
-        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] text-[#475569]">{subtitle} · 解答・解説</p>
+            <h2 className="mt-1 font-display text-xl font-bold text-[#0F172A] tracking-tight">
+              {worksheet.title}（解答・解説）
+            </h2>
+          </div>
+          <img
+            src={BRAND_LOGO_PATH}
+            alt="第一ゼミナール"
+            className="h-12 sm:h-14 w-auto object-contain block shrink-0"
+          />
+        </div>
       </header>
 
       <div className="pdf-summary-table mt-4 overflow-x-auto">
@@ -636,9 +714,11 @@ export function PrintableWorksheet({
               <th className="w-20 px-2.5 py-2 border border-[#1E293B] text-center font-bold text-[#0F172A]">
                 番号
               </th>
-              <th className="w-40 px-2.5 py-2 border border-[#1E293B] text-left font-bold text-[#0F172A]">
-                分野・単元
-              </th>
+              {settings.showUnitMeta && (
+                <th className="w-44 px-2.5 py-2 border border-[#1E293B] text-left font-bold text-[#0F172A]">
+                  学年・分野・単元
+                </th>
+              )}
               {settings.showPoints && (
                 <th className="w-16 px-2.5 py-2 border border-[#1E293B] text-center font-bold text-[#0F172A]">
                   配点
@@ -655,9 +735,11 @@ export function PrintableWorksheet({
                 <td className="px-2.5 py-1.5 border border-[#1E293B] text-center font-mono font-bold text-[#0F172A] whitespace-nowrap">
                   {marker}
                 </td>
-                <td className="px-2.5 py-1.5 border border-[#1E293B] text-[11px] text-[#334155]">
-                  {unitLabelText}
-                </td>
+                {settings.showUnitMeta && (
+                  <td className="px-2.5 py-1.5 border border-[#1E293B] text-[11px] text-[#334155]">
+                    {unitLabelText}
+                  </td>
+                )}
                 {settings.showPoints && (
                   <td className="px-2.5 py-1.5 border border-[#1E293B] text-center font-mono text-xs text-[#334155]">
                     {typeof q.points === 'number' ? `${q.points}点` : '—'}
@@ -674,17 +756,24 @@ export function PrintableWorksheet({
       </div>
 
       <ol className="mt-5 divide-y divide-[#CBD5E1]/80">
-        {answerRows.map(({ marker, q }) => (
+        {answerRows.map(({ marker, unitLabelText, q }) => (
           <li key={q.id} className="worksheet-item py-3.5">
             <div className="flex items-start gap-2.5">
               <span className="font-mono font-bold text-xs text-[#0F172A] tabular-nums shrink-0 mt-0.5 whitespace-nowrap">
                 {marker}
               </span>
               <div className="flex-1 min-w-0 space-y-1 text-[13px] leading-relaxed">
-                <p className="font-bold text-[#0F172A]">
-                  答：{q.answer}
-                  {q.unitLabel && !q.answer.includes(q.unitLabel) ? ` ${q.unitLabel}` : ''}
-                </p>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="font-bold text-[#0F172A]">
+                    答：{q.answer}
+                    {q.unitLabel && !q.answer.includes(q.unitLabel) ? ` ${q.unitLabel}` : ''}
+                  </p>
+                  {settings.showUnitMeta && (
+                    <span className="text-[11px] text-[#475569]">
+                      {unitLabelText}
+                    </span>
+                  )}
+                </div>
                 <p className="text-[#1E293B] whitespace-pre-wrap">{q.explanation}</p>
                 <p className="text-[11.5px] text-[#334155]">
                   <span className="font-bold text-[#0F766E] mr-1.5">指導・確認ポイント</span>
@@ -707,11 +796,6 @@ export function PrintableWorksheet({
           </li>
         ))}
       </ol>
-
-      <footer className="mt-6 pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[9.5px] text-[#475569]">
-        <span>{worksheet.title}</span>
-        <span>解答・解説</span>
-      </footer>
     </section>
   );
 }

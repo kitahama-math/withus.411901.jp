@@ -7,6 +7,8 @@ import {
 import type { PrintSettings, ScienceQuestion, Worksheet } from '../types';
 import { getQuestionCount, getTotalPoints, isGroupedWorksheet } from '../utils/storage';
 
+const BRAND_LOGO_PATH = '/assets/aistudio/semi_symbol_tonchu_059dba29.png';
+
 interface AnswerSheetProps {
   worksheet: Worksheet;
   variant: 'blank' | 'model';
@@ -21,23 +23,23 @@ function getBoxHeightClass(
 ): string {
   if (q.type === 'descriptive') {
     return density === 'compact'
-      ? 'min-h-[68px]'
+      ? 'min-h-[72px]'
       : density === 'spacious'
-        ? 'min-h-[112px]'
-        : 'min-h-[88px]';
+        ? 'min-h-[116px]'
+        : 'min-h-[92px]';
   }
   if (q.type === 'calculation') {
     return density === 'compact'
-      ? 'min-h-[46px]'
+      ? 'min-h-[50px]'
       : density === 'spacious'
-        ? 'min-h-[64px]'
-        : 'min-h-[54px]';
+        ? 'min-h-[68px]'
+        : 'min-h-[58px]';
   }
   return density === 'compact'
-    ? 'min-h-[38px]'
+    ? 'min-h-[42px]'
     : density === 'spacious'
-      ? 'min-h-[52px]'
-      : 'min-h-[44px]';
+      ? 'min-h-[56px]'
+      : 'min-h-[48px]';
 }
 
 function formatModelText(q: ScienceQuestion): string {
@@ -75,7 +77,7 @@ export function AnswerSheet({
     .join(' · ');
   const sheetLabel = isModel ? '模範解答' : '解答用紙';
 
-  const renderAnswerRow = (q: ScienceQuestion, label: string) => {
+  const renderAnswerRow = (q: ScienceQuestion, label: string, isFirst = false) => {
     const heightClass = getBoxHeightClass(q, settings.density);
     const hasUnit = Boolean(q.unitLabel) && q.type !== 'multiple_choice' && q.type !== 'descriptive';
     const isWide = q.type === 'descriptive';
@@ -83,23 +85,25 @@ export function AnswerSheet({
     return (
       <div
         key={q.id}
-        className={`flex items-stretch border border-[#0F172A] -mt-px first:mt-0 ${
+        className={`pdf-answer-row worksheet-item box-border flex items-stretch border-x border-b border-[#0F172A] ${
+          isFirst ? 'border-t' : ''
+        } ${
           isWide ? 'flex-col sm:flex-row' : 'flex-row'
         }`}
       >
         {/* Question number cell */}
         <div
-          className={`bg-[#F8FAFC] border-[#0F172A] px-2.5 py-2 flex flex-col items-center justify-center shrink-0 tabular-nums ${
+          className={`bg-[#F8FAFC] border-[#0F172A] px-2.5 py-2.5 flex flex-col items-center justify-center shrink-0 tabular-nums ${
             isWide
               ? 'sm:w-16 border-b sm:border-b-0 sm:border-r'
               : 'w-16 border-r'
           }`}
         >
-          <span className="font-mono font-bold text-xs text-[#0F172A] whitespace-nowrap">
+          <span className="font-mono font-bold text-xs text-[#0F172A] whitespace-nowrap leading-normal">
             {label}
           </span>
           {settings.showPoints && typeof q.points === 'number' && (
-            <span className="mt-0.5 text-[9.5px] text-[#475569] font-mono whitespace-nowrap">
+            <span className="mt-0.5 text-[9.5px] text-[#475569] font-mono whitespace-nowrap leading-normal">
               {q.points}点
             </span>
           )}
@@ -107,15 +111,15 @@ export function AnswerSheet({
 
         {/* Answer writing cell (exact same dimensions for blank & model!) */}
         <div
-          className={`flex-1 min-w-0 px-3 py-2 flex items-center justify-between gap-3 ${heightClass} ${
+          className={`flex-1 min-w-0 px-3 py-2.5 flex items-center justify-between gap-3 ${heightClass} ${
             isModel ? 'bg-[#FFFDFD]' : 'bg-white'
           }`}
         >
           <div className="flex-1 min-w-0">
             {isModel ? (
-              <div>
+              <div className="space-y-1">
                 <p
-                  className={`font-bold text-[#B91C1C] leading-snug whitespace-pre-wrap ${
+                  className={`font-bold text-[#B91C1C] leading-normal whitespace-pre-wrap ${
                     q.type === 'descriptive' ? 'text-[12.5px]' : 'text-[14px]'
                   }`}
                 >
@@ -125,20 +129,26 @@ export function AnswerSheet({
                     : ''}
                 </p>
                 {q.type === 'descriptive' && q.rubricPoints && q.rubricPoints.length > 0 && (
-                  <p className="mt-1 text-[10px] text-[#475569] leading-snug">
+                  <p className="text-[10px] text-[#475569] leading-normal">
                     採点要素：{q.rubricPoints.join(' ／ ')}
                   </p>
                 )}
-                {q.acceptedAnswers && q.acceptedAnswers.length > 0 && q.type !== 'multiple_choice' && (
-                  <p className="mt-0.5 text-[9.5px] text-[#64748B]">
-                    別解可：{q.acceptedAnswers.join('、')}
-                  </p>
-                )}
+                {(() => {
+                  const visibleAlts = (q.acceptedAnswers ?? []).filter(
+                    (alt) => alt.trim().length > 0 && !/^[ぁ-んー・\s]+$/.test(alt.trim())
+                  );
+                  if (visibleAlts.length === 0 || q.type === 'multiple_choice') return null;
+                  return (
+                    <p className="text-[9.5px] text-[#64748B] leading-normal">
+                      別解可：{visibleAlts.join('、')}
+                    </p>
+                  );
+                })()}
               </div>
             ) : (
               <div className="w-full h-full flex items-end justify-end">
                 {q.type === 'calculation' && (
-                  <span className="mr-auto self-start text-[9.5px] text-[#94A3B8]">
+                  <span className="mr-auto self-start text-[9.5px] text-[#94A3B8] leading-normal">
                     計算・途中の式も記入
                   </span>
                 )}
@@ -147,7 +157,7 @@ export function AnswerSheet({
           </div>
 
           {hasUnit && !isModel && (
-            <span className="font-mono text-xs text-[#0F172A] shrink-0 self-end pb-0.5">
+            <span className="font-mono text-xs text-[#0F172A] shrink-0 self-end leading-normal pb-0.5">
               {q.unitLabel}
             </span>
           )}
@@ -205,35 +215,42 @@ export function AnswerSheet({
             )}
           </div>
 
-          <div
-            className={`flex items-stretch border shrink-0 ${
-              isModel ? 'border-[#B91C1C]' : 'border-[#0F172A]'
-            }`}
-          >
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <img
+              src={BRAND_LOGO_PATH}
+              alt="第一ゼミナール"
+              className="h-12 sm:h-14 w-auto object-contain block"
+            />
             <div
-              className={`px-3.5 py-1.5 border-r flex items-center text-xs font-bold ${
-                isModel
-                  ? 'border-[#B91C1C] text-[#B91C1C] bg-[#FEF2F2]'
-                  : 'border-[#0F172A] text-[#0F172A]'
+              className={`flex items-stretch border ${
+                isModel ? 'border-[#B91C1C]' : 'border-[#0F172A]'
               }`}
             >
-              {isModel ? '満点' : '得点'}
-            </div>
-            <div
-              className={`px-5 py-1.5 flex items-baseline gap-1 font-mono tabular-nums text-sm font-bold ${
-                isModel ? 'text-[#B91C1C]' : 'text-[#0F172A]'
-              }`}
-            >
-              {isModel ? (
-                <span>{settings.showPoints && totalPoints > 0 ? `${totalPoints}点` : '100点'}</span>
-              ) : (
-                <>
-                  <span className="inline-block w-10 text-right border-b border-dotted border-[#64748B]">
-                    &nbsp;
-                  </span>
-                  <span>/ {settings.showPoints && totalPoints > 0 ? totalPoints : '100'}</span>
-                </>
-              )}
+              <div
+                className={`px-3.5 py-1.5 border-r flex items-center text-xs font-bold ${
+                  isModel
+                    ? 'border-[#B91C1C] text-[#B91C1C] bg-[#FEF2F2]'
+                    : 'border-[#0F172A] text-[#0F172A]'
+                }`}
+              >
+                {isModel ? '満点' : '得点'}
+              </div>
+              <div
+                className={`px-5 py-1.5 flex items-baseline gap-1 font-mono tabular-nums text-sm font-bold ${
+                  isModel ? 'text-[#B91C1C]' : 'text-[#0F172A]'
+                }`}
+              >
+                {isModel ? (
+                  <span>{settings.showPoints && totalPoints > 0 ? `${totalPoints}点` : '100点'}</span>
+                ) : (
+                  <>
+                    <span className="inline-block w-10 text-right border-b border-dotted border-[#64748B]">
+                      &nbsp;
+                    </span>
+                    <span>/ {settings.showPoints && totalPoints > 0 ? totalPoints : '100'}</span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -278,17 +295,14 @@ export function AnswerSheet({
               0
             );
             return (
-              <li key={sec.id} className="worksheet-item">
-                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <li key={sec.id}>
+                <div className="pdf-answer-header mb-1.5 flex items-baseline justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-bold text-sm text-[#0F172A] border border-[#0F172A] w-6 h-6 flex items-center justify-center tabular-nums">
                       {sec.number}
                     </span>
                     <span className="text-xs font-bold text-[#0F172A]">
                       {sec.title}
-                    </span>
-                    <span className="text-[10.5px] text-[#64748B]">
-                      （{sec.unit}）
                     </span>
                   </div>
                   {settings.showPoints && secPoints > 0 && (
@@ -299,7 +313,7 @@ export function AnswerSheet({
                 </div>
 
                 <div>
-                  {sec.subQuestions.map((q) => renderAnswerRow(q, `(${q.number})`))}
+                  {sec.subQuestions.map((q, qi) => renderAnswerRow(q, `(${q.number})`, qi === 0))}
                 </div>
               </li>
             );
@@ -307,16 +321,13 @@ export function AnswerSheet({
         </ol>
       ) : (
         <ol className="mt-5">
-          <li className="worksheet-item">
-            {worksheet.questions.map((q) => renderAnswerRow(q, `[${q.number}]`))}
-          </li>
+          {worksheet.questions.map((q, qi) => (
+            <li key={q.id} className="worksheet-item">
+              {renderAnswerRow(q, `[${q.number}]`, qi === 0)}
+            </li>
+          ))}
         </ol>
       )}
-
-      <footer className="mt-6 pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[9.5px] text-[#475569]">
-        <span>{worksheet.title}</span>
-        <span>{sheetLabel}</span>
-      </footer>
     </section>
   );
 }

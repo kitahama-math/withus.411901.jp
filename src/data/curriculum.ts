@@ -96,7 +96,7 @@ export const EXAM_PURPOSE_OPTIONS: {
   {
     value: 'entrance_exam',
     label: '入試対策',
-    note: '複合考察・実践演習',
+    note: '学年横断・分野融合',
     defaultDifficulty: 'advanced',
   },
 ];
